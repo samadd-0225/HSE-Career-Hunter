@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PenLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PageHeader, EmptyState, PhaseNotice } from "@/components/shared/page-header";
+import { PageHeader, EmptyState } from "@/components/shared/page-header";
 import { ScoreRing } from "@/components/jobs/score";
 import { effectiveScore, getPreferences, listJobs } from "@/lib/data";
 import { CV_TYPE_LABELS, type CvType } from "@/lib/matching/engine";
@@ -13,10 +13,9 @@ export default async function WriterPage() {
   const jobs = await listJobs({ minScore: prefs.minimum_match_score, limit: 50 });
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Application writer" title="Prepare applications" description={`Pick one of your ${prefs.minimum_match_score}%+ matches to see its application email (with your portfolio link) and the CV version to attach.`} />
-      <PhaseNotice phase={6}>Today this gives you a short, grounded application email for each job. Full cover letters, recruiter LinkedIn messages, editing and regeneration are built in Phase 6.</PhaseNotice>
+      <PageHeader eyebrow="Application writer" title="Prepare applications" description={`Pick one of your ${prefs.minimum_match_score}%+ matches. The app writes a cover letter, application email (with your portfolio link), LinkedIn message and picks the CV to attach, all from your CV and the advert. You can edit, regenerate and save each one.`} />
       {jobs.length === 0 ? (
-        <EmptyState icon={<PenLine />} title="No matches to write for yet">Save vacancies in <Link className="font-bold text-cyan-ink" href="/discover">Discover Jobs</Link>. Jobs scoring {prefs.minimum_match_score}% or more appear here.</EmptyState>
+        <EmptyState icon={<PenLine />} title="No matches to write for yet">Jobs scoring {prefs.minimum_match_score}% or more appear here as soon as the automatic searches find them.</EmptyState>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
           {jobs.map((j) => (
@@ -26,7 +25,7 @@ export default async function WriterPage() {
                 <p className="truncate font-bold text-navy-deep">{j.title}</p>
                 <p className="truncate text-xs text-muted-foreground">{j.company ?? "Company not stated"} · {CV_TYPE_LABELS[(j.match?.suggested_cv_type as CvType) ?? "hse_engineer"]}</p>
               </div>
-              <Button asChild size="sm"><Link href={`/jobs/${j.id}#application`}>Open draft</Link></Button>
+              <Button asChild size="sm"><Link href={`/writer/${j.id}`}>Write application</Link></Button>
             </li>
           ))}
         </ul>

@@ -205,7 +205,8 @@ function extractExperience(lines: string[]): { entries: ExperienceEntry[]; bodie
       // Stop at the next entry's title lines (they sit just above its dates).
       if (j >= next - 2 && !BULLET.test(lines[j]) && ROLE.test(lines[j]) && lines[j].length <= 120) break;
       // A line without a bullet continues the previous point (PDF line wrap).
-      if (body.length && !BULLET.test(lines[j]) && /^[a-z(]/.test(lines[j])) body[body.length - 1] += ` ${lines[j]}`;
+      // Also when the previous point hasn't ended its sentence ("…reporting and SEPA" / "Quarterly and Annual…").
+      if (body.length && !BULLET.test(lines[j]) && (/^[a-z(]/.test(lines[j]) || (!/[.!?:]$/.test(body[body.length - 1]) && body[body.length - 1].length > 40))) body[body.length - 1] += ` ${lines[j]}`;
       else body.push(stripBullet(lines[j]));
     }
     const end = /present|current|now|ongoing|date/i.test(m[2]) ? "Present" : m[2];
@@ -214,7 +215,7 @@ function extractExperience(lines: string[]): { entries: ExperienceEntry[]; bodie
       organisation: header.organisation ? clip(header.organisation, 150) : null,
       start: m[1],
       end,
-      summary: body.length ? clip(body.map((b) => b.replace(/[.;]+$/, "")).join("; "), 1500) : null,
+      summary: body.length ? clip(body.map((b) => b.replace(/[.;]+$/, "")).join("; "), 2500) : null,
     });
     bodies.push(body.join("\n"));
   }

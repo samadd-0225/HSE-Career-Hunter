@@ -6,7 +6,6 @@ import { ClassificationPill, EligibilityPill, ScoreRing } from "@/components/job
 import { RescoreButton } from "@/components/jobs/rescore-button";
 import { StatusIcon } from "@/components/jobs/linkedin-post-tool";
 import { CheckEmployerButton, CopyButton, DeleteJobButton, DownloadEmailButton, FeedbackForm } from "@/components/jobs/job-detail-client";
-import { PhaseNotice } from "@/components/shared/page-header";
 import { effectiveScore, getProfile, requireUser, type JobRow, type MatchRow } from "@/lib/data";
 import { buildApplicationEmail } from "@/lib/application/email";
 import { CV_TYPE_LABELS, type CvType } from "@/lib/matching/engine";
@@ -135,7 +134,10 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
                 <pre className="whitespace-pre-wrap rounded-2xl bg-[#f7f9fc] p-4 font-sans text-sm">{email.body}</pre>
               </>
             ) : <p className="text-sm text-muted-foreground">Score the job first.</p>}
-            <PhaseNotice phase={6}>Tailored cover letters and recruiter messages come in Phase 6, and one-click Gmail drafts in Phase 7. Nothing is ever sent automatically.</PhaseNotice>
+            <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+              <Button asChild><Link href={`/writer/${job.id}`}>Write the full application</Link></Button>
+              <p className="text-xs text-muted-foreground">Cover letter, LinkedIn message and CV choice, editable. One-click Gmail drafts come in Phase 7; nothing is ever sent automatically.</p>
+            </div>
           </section>
 
           <section className="glass space-y-3 p-6">
