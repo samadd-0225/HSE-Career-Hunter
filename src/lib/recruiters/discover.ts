@@ -9,6 +9,7 @@ import type { Db } from "@/lib/db/query";
 import { fetchText, validatePublicUrl } from "@/lib/sources/http";
 import { robotsAllows } from "@/lib/sources/robots";
 import { contactsFromAdvert, recruitmentEmailsOnPage, registrableDomain } from "./extract";
+import { notify } from "@/lib/notifications/notify";
 
 /** Job boards that host many employers: an address on their pages is the platform's, not the employer's. */
 const SHARED_HOSTS = new Set(["workable.com", "greenhouse.io", "lever.co", "linkedin.com", "indeed.com", "jooble.org", "adzuna.co.uk", "adzuna.com", "bayt.com", "gulftalent.com", "naukrigulf.com", "smartrecruiters.com", "myworkdayjobs.com", "recruitee.com"]);
@@ -24,14 +25,30 @@ interface JobForContacts {
   employer_careers_url: string | null;
 }
 
-async function insertContacts(db: Db, rows: Record<string, unknown>[]): Promise<number> {
+async function insertContacts(db: Db, rows: Record<string, unknown>[], job?: { id: string; title: string; company: string | null }): Promise<number> {
   let added = 0;
   for (const row of rows) {
     const { error } = await db.from("recruiter_contacts").insert(row);
     if (!error) added++;
     else if (error.code !== "23505") throw new Error(`Could not save a contact: ${error.message}`);
   }
+  if (added && job && rows[0]?.user_id) await notifyContact(db, rows[0].user_id as string, job, rows);
   return added;
+}
+
+/** Alerts about a newly found contact, only for jobs at or above the user's minimum score. One alert per job. */
+async function notifyContact(db: Db, userId: string, job: { id: string; title: string; company: string | null }, rows: Record<string, unknown>[]) {
+  const [{ data: prefs }, { data: match }] = await Promise.all([
+    db.from("user_preferences").select("minimum_match_score").eq("user_id", userId).maybeSingle(),
+    db.from("job_matches").select("score, manual_score").eq("job_id", job.id).maybeSingle(),
+  ]);
+  const min = (prefs?.minimum_match_score as number | undefined) ?? 70;
+  const score = (match?.manual_score as number | null) ?? (match?.score as number | undefined) ?? 0;
+  if (score < min) return;
+  const first = rows[0];
+  const detail = [first.recruiter_name, first.email, first.phone].filter(Boolean).join(" · ");
+  const err = await notify(db, userId, [{ title: `Recruiter contact found: ${job.title}`, message: [job.company, detail].filter(Boolean).join(" · "), type: "recruiter_contact", jobId: job.id, dedupeKey: `contact:${job.id}` }]);
+  if (err) console.error(err);
 }
 
 /** Scans adverts not yet scanned for stated contact details. */
@@ -62,7 +79,7 @@ export async function scanAdverts(db: Db, userId: string, limit = 300): Promise<
         verification_status: "from_job_advert",
         contact_kind: c.name || c.profileUrl ? "recruiter" : "employer_recruitment",
       }));
-      added += await insertContacts(db, rows);
+      added += await insertContacts(db, rows, { id: job.id, title: job.title, company: job.company });
     }
     const { error: uErr } = await db.from("jobs").update({ contacts_checked_at: now }).eq("id", job.id).eq("user_id", userId);
     if (uErr) throw new Error(`Could not record the contact scan: ${uErr.message}`);
@@ -77,7 +94,7 @@ export type PageCheckResult = { ok: true; added: number; message: string } | { o
  * recruitment addresses on the employer's own domain.
  */
 export async function checkEmployerPage(db: Db, userId: string, jobId: string): Promise<PageCheckResult> {
-  const { data: job, error } = await db.from("jobs").select("id, company, employer_careers_url").eq("id", jobId).eq("user_id", userId).maybeSingle();
+  const { data: job, error } = await db.from("jobs").select("id, title, company, employer_careers_url").eq("id", jobId).eq("user_id", userId).maybeSingle();
   if (error) return { ok: false, error: error.message };
   if (!job?.employer_careers_url) return { ok: true, added: 0, message: "No employer careers page is known for this job." };
   const checked = validatePublicUrl(job.employer_careers_url as string);
@@ -104,6 +121,7 @@ export async function checkEmployerPage(db: Db, userId: string, jobId: string): 
       verified_at: now,
       contact_kind: "employer_recruitment",
     })),
+    { id: jobId, title: job.title as string, company: (job.company as string | null) ?? null },
   );
   return { ok: true, added, message: emails.length ? `Found ${emails.length} recruitment address${emails.length === 1 ? "" : "es"} on the employer's careers page.` : "The employer's careers page doesn't publish a recruitment email." };
 }

@@ -1,14 +1,20 @@
-import { LogOut } from "lucide-react";
+import Link from "next/link";
+import { Bell, LogOut } from "lucide-react";
 import { MobileNav, Sidebar } from "@/components/app-nav";
 import { Button } from "@/components/ui/button";
 import { getPreferences, getProfile, listJobs, requireUser } from "@/lib/data";
 import { signOut } from "@/app/actions/auth";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const { user } = await requireUser();
-  const [profile, prefs, best] = await Promise.all([getProfile(), getPreferences(), listJobs({ minScore: 70, limit: 1000 })]);
+  const { user, db } = await requireUser();
+  const [profile, prefs, best, { count: unread }] = await Promise.all([
+    getProfile(),
+    getPreferences(),
+    listJobs({ minScore: 70, limit: 1000 }),
+    db.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
+  ]);
   const minScore = prefs.minimum_match_score;
-  const counts = { "/matches": best.filter((j) => (j.match?.manual_score ?? j.match?.score ?? 0) >= minScore).length };
+  const counts = { "/matches": best.filter((j) => (j.match?.manual_score ?? j.match?.score ?? 0) >= minScore).length, "/notifications": unread ?? 0 };
   const name = profile.full_name || user.email || "Your account";
   const initials = name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -26,6 +32,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
               <p className="text-sm font-bold text-navy-deep">{name}</p>
               <p className="text-xs text-muted-foreground">Showing matches ≥ {minScore}%</p>
             </div>
+            <Button asChild variant="ghost" size="icon" className="relative">
+              <Link href="/notifications" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} title="Notifications">
+                <Bell />
+                {unread ? <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-yellow px-1 text-[10px] font-extrabold text-navy-deep" data-testid="unread-count">{unread > 99 ? "99+" : unread}</span> : null}
+              </Link>
+            </Button>
             <span className="grid size-9 place-items-center rounded-full bg-navy-deep text-xs font-extrabold text-yellow" aria-hidden="true">{initials}</span>
             <form action={signOut}>
               <Button variant="ghost" size="icon" type="submit" aria-label="Sign out" title="Sign out"><LogOut /></Button>

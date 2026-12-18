@@ -10,6 +10,8 @@ import { effectiveScore, getProfile, requireUser, type JobRow, type MatchRow } f
 import { buildApplicationEmail } from "@/lib/application/email";
 import { CV_TYPE_LABELS, type CvType } from "@/lib/matching/engine";
 import { formatDate, formatDateTime, safeHref } from "@/lib/format";
+import { TrackJobButton } from "@/components/applications/tracking-controls";
+import { STATUS_LABEL, type AppStatus } from "@/lib/tracking/statuses";
 
 export const metadata = { title: "Job" };
 
@@ -26,11 +28,12 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { db } = await requireUser();
-  const [{ data: job }, { data: match }, { data: contacts }, profile] = await Promise.all([
+  const [{ data: job }, { data: match }, { data: contacts }, profile, { data: application }] = await Promise.all([
     db.from("jobs").select("*").eq("id", id).maybeSingle<JobRow>(),
     db.from("job_matches").select("*").eq("job_id", id).maybeSingle<MatchRow>(),
     db.from("recruiter_contacts").select("*").eq("job_id", id),
     getProfile(),
+    db.from("applications").select("id, status").eq("job_id", id).maybeSingle<{ id: string; status: string }>(),
   ]);
   if (!job) notFound();
   const score = effectiveScore(match ?? null);
@@ -136,7 +139,12 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             ) : <p className="text-sm text-muted-foreground">Score the job first.</p>}
             <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
               <Button asChild><Link href={`/writer/${job.id}`}>Write the full application</Link></Button>
-              <p className="text-xs text-muted-foreground">Cover letter, LinkedIn message and CV choice, editable. One-click Gmail drafts come in Phase 7; nothing is ever sent automatically.</p>
+              {application ? (
+                <Button asChild variant="outline"><Link href={`/applications/${application.id}`}>Tracker: {STATUS_LABEL[application.status as AppStatus]}</Link></Button>
+              ) : (
+                <TrackJobButton jobId={job.id} />
+              )}
+              <p className="text-xs text-muted-foreground">Cover letter, LinkedIn message, CV choice and a one-click Gmail draft. Nothing is ever sent automatically.</p>
             </div>
           </section>
 

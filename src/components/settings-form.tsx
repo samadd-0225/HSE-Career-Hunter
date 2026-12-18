@@ -23,7 +23,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
   const [showBelow, setShowBelow] = useState(prefs.show_below_minimum);
   const [preferred, setPreferred] = useState(prefs.preferred_countries.join("\n"));
   const [excluded, setExcluded] = useState(prefs.excluded_countries.join("\n"));
-  const [emailNotes, setEmailNotes] = useState(prefs.email_notifications);
+  const emailNotes = prefs.email_notifications;
   const [monitoring, setMonitoring] = useState(prefs.monitoring_enabled);
   const [interval, setIntervalMinutes] = useState(INTERVALS.includes(prefs.monitoring_interval_minutes as Interval) ? (prefs.monitoring_interval_minutes as Interval) : 30);
   const [pending, start] = useTransition();
@@ -84,10 +84,9 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
           <span className="text-xs text-muted-foreground">Jooble and Adzuna searches are spread over the day to stay inside their daily limits.</span>
         </div>
       </div>
-      <label className="flex items-center gap-3 text-sm">
-        <Switch checked={emailNotes} onCheckedChange={setEmailNotes} />
-        Email me about strong new matches (sending is built in Phase 8; this saves your choice)
-      </label>
+      <p className="rounded-2xl bg-[#f7f9fc] p-3 text-sm text-muted-foreground">
+        <b className="text-navy-deep">Alerts:</b> strong matches, closing dates, recruiter contacts, search problems and follow-ups appear under the bell at the top of every page, once each. Email alerts are not switched on: they would need a separate email-sending service, and this app never sends anything from your Gmail.
+      </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Save />}Save settings</Button>
         <p className="text-xs text-muted-foreground">Mode: drafts only. Nothing is ever sent automatically.</p>

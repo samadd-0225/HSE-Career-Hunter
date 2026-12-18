@@ -11,6 +11,8 @@ import { ensureAutopilot } from "@/lib/autopilot/setup";
 import { isOwnerEmail } from "@/lib/owner";
 import type { StoredSource } from "@/lib/sources/registry";
 import { isDue, slotStart } from "./schedule";
+import { notify } from "@/lib/notifications/notify";
+import { runReminders } from "@/lib/notifications/reminders";
 
 export { isAuthorisedCron, isDue, slotStart } from "./schedule";
 
@@ -94,8 +96,11 @@ export async function collectForAllUsers(owner: Db, forUser: (userId: string) =>
         sourcesFailed: res.sources.filter((s) => s.status === "failed").length,
         message: res.message,
       });
+      const rErr = await runReminders(db, userId, prefs.minimum_match_score);
+      if (rErr) summary.results.push({ status: "error", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: rErr.slice(0, 200) });
     } catch (e) {
       summary.errors++;
+      await notify(forUser(userId), userId, [{ title: "Scheduled job search failed", message: e instanceof Error ? e.message.slice(0, 300) : "Unknown error", type: "monitoring_failed", dedupeKey: `run_failed:${new Date().toISOString().slice(0, 10)}` }]).catch(() => null);
       // No personal data in the response: the message comes from our own code or the database.
       summary.results.push({ status: "error", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: e instanceof Error ? e.message.slice(0, 200) : "Unknown error" });
     }
