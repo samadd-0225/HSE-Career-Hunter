@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getAuth, isAuthConfigured } from "@/lib/auth/server";
+import { isOwnerEmail } from "@/lib/owner";
 
 export type AuthState = { error?: string; message?: string } | undefined;
 
@@ -39,6 +40,8 @@ export async function signUp(_prev: AuthState, formData: FormData): Promise<Auth
     .extend({ full_name: z.string().trim().min(2, "Enter your name.").max(120) })
     .safeParse({ email: formData.get("email"), password: formData.get("password"), full_name: formData.get("full_name") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  // Personal app: only the owner can have an account.
+  if (!(await isOwnerEmail(parsed.data.email))) return { error: "This is a private app. Sign-up is closed." };
   const { data, error } = await getAuth().signUp.email({
     email: parsed.data.email,
     password: parsed.data.password,

@@ -3,7 +3,9 @@ import { Activity, ArrowRight, Briefcase, CheckCircle2, ClipboardList, Clock, Fi
 import { Button } from "@/components/ui/button";
 import { PageHeader, EmptyState } from "@/components/shared/page-header";
 import { JobCard } from "@/components/jobs/job-card";
-import { effectiveScore, getPreferences, getProfile, listJobs, requireUser } from "@/lib/data";
+import { after } from "next/server";
+import { DEFAULT_PREFERENCES, effectiveScore, listJobs, requireUser } from "@/lib/data";
+import { runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
 import { integrationStatuses } from "@/lib/env";
 import { profileCompleteness } from "@/lib/profile";
 import { formatDateTime } from "@/lib/format";
@@ -50,8 +52,12 @@ function recentCounts(jobs: { discovered_at: string }[]) {
 }
 
 export default async function OverviewPage() {
-  const { db } = await requireUser();
-  const [profile, prefs, jobs] = await Promise.all([getProfile(), getPreferences(), listJobs({ limit: 1000, sort: "newest" })]);
+  const { db, user } = await requireUser();
+  // The app sets itself up from the CV: keywords, sources, and a first search.
+  const auto = await runAutopilot(db, user.id, DEFAULT_PREFERENCES);
+  const { profile, prefs } = auto;
+  if (auto.needsFirstSearch) after(() => runSearchOnce(db, user.id, profile, prefs).then(() => undefined, () => undefined));
+  const jobs = await listJobs({ limit: 1000, sort: "newest" });
 
   const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }] = await Promise.all([
     db.from("applications").select("status"),
@@ -93,17 +99,30 @@ export default async function OverviewPage() {
         eyebrow="Overview"
         title={`Welcome${profile.full_name ? `, ${profile.full_name.split(" ")[0]}` : ""}`}
         description={<>Your HSE job search at a glance. Every number below comes from your own saved records. Best matches use your <b>{min}%</b> minimum.</>}
-        actions={<Button asChild><Link href="/discover"><Sparkles />Add a LinkedIn post</Link></Button>}
+        actions={<Button asChild variant="outline"><Link href="/discover"><Sparkles />Add a LinkedIn post (optional)</Link></Button>}
       />
 
-      {(!profile.profile_verified || completeness.percent < 70) && (
+      {(docCount ?? 0) === 0 ? (
         <div className="navy-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-yellow/15 text-yellow"><UserRound /></span>
           <div className="flex-1">
-            <p className="font-extrabold">Your profile is {completeness.percent}% complete{profile.profile_verified ? "" : " and not yet verified"}.</p>
-            <p className="text-sm text-white/70">Scores only use what your profile confirms. Missing: {completeness.missing.slice(0, 5).join(", ")}{completeness.missing.length > 5 ? "…" : ""}.</p>
+            <p className="font-extrabold">Upload your CV and the app does the rest.</p>
+            <p className="text-sm text-white/70">Your profile, search titles and job sources are built from it, and searches run every 30 minutes.</p>
           </div>
-          <Button asChild><Link href="/profile">Complete profile<ArrowRight /></Link></Button>
+          <Button asChild><Link href="/profile">Upload CV<ArrowRight /></Link></Button>
+        </div>
+      ) : (
+        <div className="glass space-y-2 p-5">
+          <p className="flex items-center gap-2 font-extrabold text-navy-deep"><Sparkles className="size-4 text-cyan-ink" />Running on autopilot from your CV</p>
+          <p className="text-sm text-muted-foreground">
+            {auto.needsFirstSearch ? "Your first search has started; refresh in a minute to see jobs. " : ""}
+            Searching for {auto.result.keywords.slice(0, 6).join(", ")}{auto.result.keywords.length > 6 ? ` and ${auto.result.keywords.length - 6} more titles` : ""} across {(sources ?? []).filter((s) => s.enabled && !/pasted|search:/i.test(s.display_name)).length} sources. Nothing for you to set up.
+          </p>
+          {auto.filledFromCv.length > 0 && <p className="text-sm text-teal-ink">Your profile was filled from your CV: {auto.filledFromCv.join(", ")}.</p>}
+          {completeness.missing.includes("Nationality (for nationality-restricted roles)") && (
+            <p className="text-xs text-muted-foreground">Your CV doesn&apos;t state a nationality, so roles limited to one nationality are marked &quot;needs checking&quot;. You can add it in <Link className="font-bold text-cyan-ink" href="/profile">your profile</Link> if you like.</p>
+          )}
+          {auto.result.notes.map((n) => <p key={n} className="text-xs text-muted-foreground">{n}</p>)}
         </div>
       )}
 
@@ -128,7 +147,7 @@ export default async function OverviewPage() {
             <EmptyState icon={<Star />} title={jobs.length ? `No jobs at ${min}% or above yet` : "No jobs saved yet"}>
               {jobs.length
                 ? <>You have {jobs.length} saved job{jobs.length === 1 ? "" : "s"} below your {min}% line. They are in <Link className="font-bold text-cyan-ink" href="/opportunities">All Opportunities</Link>.</>
-                : <>Paste a LinkedIn vacancy post in <Link className="font-bold text-cyan-ink" href="/discover">Discover Jobs</Link> to score it. Automatic job-board searches arrive in Phase 2.</>}
+                : <>The app is searching your sources now and every 30 minutes. New jobs appear here as soon as they are found.</>}
             </EmptyState>
           ) : (
             best.slice(0, 5).map((j) => <JobCard key={j.id} job={j} />)

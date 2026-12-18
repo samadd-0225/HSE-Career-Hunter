@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUser } from "@/lib/data";
+import { after } from "next/server";
+import { DEFAULT_PREFERENCES, requireUser } from "@/lib/data";
+import { runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
 import { analyseCvText, extractCvText, MAX_CV_BYTES, sniffMime, type ParsedCv } from "@/lib/cv/parse";
 import { extractProfileFromCv, type CvProfile } from "@/lib/cv/profile-extract";
 import { mergeCvIntoProfile, type ApplyMode } from "@/lib/cv/apply";
@@ -92,6 +94,7 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult &
   const applied = await applyToProfile(db, user.id, (parsedContent as ParsedCv).profile ?? null, "fill");
   revalidatePath("/profile");
   revalidatePath("/");
+  if (applied.ok) startAutopilotSearch(db, user.id);
   if (!applied.ok) return { ok: true, id: data.id, message: `CV uploaded and read, but your profile couldn't be updated: ${applied.error}` };
   return {
     ok: true,
@@ -103,6 +106,18 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult &
 }
 
 type UserDb = Awaited<ReturnType<typeof requireUser>>["db"];
+
+/** After the response: refresh keywords and sources from the new profile, then search. */
+function startAutopilotSearch(db: UserDb, userId: string) {
+  after(async () => {
+    try {
+      const state = await runAutopilot(db, userId, DEFAULT_PREFERENCES);
+      await runSearchOnce(db, userId, state.profile, state.prefs);
+    } catch {
+      // The run records its own errors in monitoring_runs; nothing personal is logged here.
+    }
+  });
+}
 
 async function applyToProfile(db: UserDb, userId: string, cv: CvProfile | null, mode: ApplyMode): Promise<{ ok: true; changed: string[] } | { ok: false; error: string }> {
   if (!cv) return { ok: true, changed: [] };
@@ -126,10 +141,11 @@ export async function applyCvToProfile(id: string, mode: ApplyMode): Promise<Act
   if (error || !doc) return { ok: false, error: "Document not found." };
   const pc = doc.parsed_content as ParsedCv | null;
   if (doc.parse_status !== "parsed" || !pc?.text) return { ok: false, error: "This CV couldn't be read, so there is nothing to apply." };
-  // CVs uploaded before automatic filling existed have no extracted profile yet.
-  const cv = pc.profile ?? extractProfileFromCv(pc.text);
+  // Read again with the current extractor (it improves over time; the stored text stays the same).
+  const cv = extractProfileFromCv(pc.text);
   const res = await applyToProfile(db, user.id, cv, mode);
   if (!res.ok) return { ok: false, error: res.error };
+  if (res.changed.length) startAutopilotSearch(db, user.id);
   revalidatePath("/profile");
   revalidatePath("/");
   return { ok: true, message: res.changed.length ? `Profile updated from this CV: ${res.changed.join(", ")}.` : "Your profile already matches this CV." };

@@ -4,6 +4,7 @@ import { AddSourceForm, KeywordActions, KeywordForm, RunSearchPanel, SourceActio
 import { getPreferences, requireUser } from "@/lib/data";
 import { integrationStatuses } from "@/lib/env";
 import { formatDateTime, safeHref } from "@/lib/format";
+import { AUTO_KEYWORD_SET_NAME } from "@/lib/autopilot/plan";
 import { ADZUNA_COUNTRIES, ADZUNA_DAILY_LIMIT } from "@/lib/sources/providers/adzuna";
 import { JOOBLE_DAILY_LIMIT, joobleRegions } from "@/lib/sources/providers/jooble";
 
@@ -42,7 +43,7 @@ export default async function SourcesPage() {
       <PageHeader
         eyebrow="Job sources"
         title="Where jobs come from"
-        description="Each source runs on its own, so one failing source never stops the others. New jobs are scored straight away and only 70%+ matches show in Best Matches. LinkedIn and Indeed are never scraped."
+        description="Set up automatically from your CV: the search titles and sources below were added by the app, and it searches them every 30 minutes. Adding more is optional. Each source runs on its own, so one failing source never stops the others. LinkedIn and Indeed are never scraped."
       />
 
       <section className="glass space-y-3 p-5 sm:p-6">
@@ -94,13 +95,13 @@ export default async function SourcesPage() {
       </section>
 
       <section className="glass p-5 sm:p-6">
-        <h2 className="mb-3 text-lg">Add a source</h2>
+        <h2 className="mb-3 text-lg">Add a source (optional)</h2>
         <AddSourceForm joobleRegions={regions} adzunaCountries={ADZUNA_COUNTRIES} />
       </section>
 
       <section className="glass space-y-4 p-5 sm:p-6">
         <div>
-          <h2 className="text-lg">Keywords</h2>
+          <h2 className="text-lg">Search titles</h2>
           <p className="text-sm text-muted-foreground">
             Jooble and Adzuna search these titles. Company boards, feeds and career pages return every vacancy, and the app keeps the ones that match a keyword or have an HSE title.
           </p>
@@ -111,7 +112,7 @@ export default async function SourcesPage() {
               <li key={k.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
                   <p className="font-bold text-navy-deep">
-                    {k.name || "Keywords"} {!k.enabled && <span className="pill-grey ml-1">Paused</span>}
+                    {k.name || "Keywords"} {k.name === AUTO_KEYWORD_SET_NAME && <span className="pill-teal ml-1">Automatic · updates when your CV changes</span>} {!k.enabled && <span className="pill-grey ml-1">Paused</span>}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {(k.keywords as string[]).map((w) => (

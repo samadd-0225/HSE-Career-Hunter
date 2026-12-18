@@ -3,9 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getPreferences, getProfile, requireUser } from "@/lib/data";
-import { toCandidate } from "@/lib/profile";
 import { displayNameFor, parseStoredConfig, providerFor, sourceConfigSchema, SOURCE_TYPE_FOR, type StoredSource } from "@/lib/sources/registry";
-import { quotaContext, runSources, type RunSummary } from "@/lib/sources/ingest";
+import { quotaContext, type RunSummary } from "@/lib/sources/ingest";
+import { ensureAutopilot, runUserSearch } from "@/lib/autopilot/setup";
 import { ProviderError } from "@/lib/sources/types";
 import type { ActionResult } from "./profile";
 
@@ -79,21 +79,9 @@ export type RunNowResult = { ok: true; summary: RunSummary } | { ok: false; erro
 export async function runSearchNow(): Promise<RunNowResult> {
   const { db, user } = await requireUser();
   const [profile, prefs] = await Promise.all([getProfile(), getPreferences()]);
-  const [{ data: sources, error: sErr }, { data: sets, error: kErr }] = await Promise.all([
-    db.from("job_sources").select("*").eq("enabled", true).order("created_at"),
-    db.from("search_queries").select("keywords, countries, excluded_keywords").eq("enabled", true),
-  ]);
-  if (sErr || kErr) return { ok: false, error: (sErr ?? kErr)!.message };
   try {
-    const summary = await runSources({
-      db,
-      userId: user.id,
-      sources: (sources ?? []) as StoredSource[],
-      keywordSets: sets ?? [],
-      candidate: toCandidate(profile, prefs),
-      minimumScore: prefs.minimum_match_score,
-      trigger: "manual",
-    });
+    await ensureAutopilot(db, user.id, profile, prefs);
+    const summary = await runUserSearch(db, user.id, profile, prefs, "manual");
     revalidatePath("/", "layout");
     return { ok: true, summary };
   } catch (e) {
