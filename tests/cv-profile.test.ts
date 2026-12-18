@@ -146,3 +146,46 @@ describe("mergeCvIntoProfile", () => {
     expect(second.update).toEqual({});
   });
 });
+
+const BELOW = `Omar Test
+HSE Officer | Health & Safety Professional
+Lahore, Pakistan • +92 300 0000000 • omar@example.test
+CERTIFICATIONS & PROFESSIONAL DEVELOPMENT
+IOSH Managing Safely
+Example Training Institute, Lahore, Pakistan
+PROFESSIONAL EXPERIENCE
+HSE Officer Mar 2024 – Present
+Example Power – Solar Park Projects (Alpha Ltd., Beta Pvt. Ltd.,
+Gamma Ltd.) | Bahawalpur, Pakistan
+• Administer the Permit-to-Work system for hot work and confined space entry, and lead root cause
+investigations for incidents and near misses.
+• Coordinate hazardous waste segregation and disposal for site contractors and prepare monthly
+reports for management.
+ADDITIONAL EXPERIENCE (FREELANCE & SECONDARY)
+Research Associate (Freelance) Jan 2022 – Dec 2023
+Example Writers | Lahore, Pakistan
+• Wrote technical reports.`;
+
+describe("CV layout with the employer below the title line", () => {
+  const cv = extractProfileFromCv(BELOW, new Date(Date.UTC(2025, 2, 15)));
+  it("reads employer, freelance role and dates", () => {
+    expect(cv.experience[0]).toMatchObject({ title: "HSE Officer", organisation: "Example Power – Solar Park Projects", start: "Mar 2024", end: "Present" });
+    expect(cv.experience[1]).toMatchObject({ title: "Research Associate (Freelance)", organisation: "Example Writers" });
+    expect(cv.organisation).toBe("Example Power – Solar Park Projects");
+  });
+  it("does not list the training provider as a certificate", () => {
+    expect(cv.certifications.map((c) => c.name)).toEqual(["IOSH Managing Safely"]);
+  });
+  it("finds skills in the full role text", () => {
+    expect(cv.skills).toEqual(expect.arrayContaining(["Permit-to-work", "Hot work", "Confined space"]));
+  });
+  it("adds up only dated HSE roles for years of experience", () => {
+    expect(cv.total_experience_years).toBeNull();
+    expect(cv.hse_years_from_dates).toBe(1.0); // Mar 2024 – Mar 2025 inclusive = 13 months
+  });
+  it("fills an empty years field from those dates", () => {
+    const base = { total_experience_years: null, skills: [], experience_areas: [], sectors: [], certifications: [], education: [], experience: [] } as unknown as Profile;
+    const r = mergeCvIntoProfile(base, cv, "fill");
+    expect(r.update.total_experience_years).toBe(1.0);
+  });
+});

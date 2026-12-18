@@ -56,6 +56,15 @@ export function mergeCvIntoProfile(profile: Profile, cv: CvProfile, mode: ApplyM
     changed.push(label);
   }
 
+  // No "N years of experience" sentence: use the CV's own dated HSE roles.
+  if (empty(cv.total_experience_years) && cv.hse_years_from_dates !== null && cv.hse_years_from_dates !== undefined) {
+    const current = profile.total_experience_years;
+    if (empty(current) || (mode === "replace" && Number(current) !== cv.hse_years_from_dates)) {
+      update.total_experience_years = cv.hse_years_from_dates;
+      changed.push("years of experience (added up from your CV's HSE role dates)");
+    }
+  }
+
   const lists: [keyof Profile & ("skills" | "experience_areas" | "sectors"), string][] = [
     ["skills", "skills"],
     ["experience_areas", "experience areas"],
