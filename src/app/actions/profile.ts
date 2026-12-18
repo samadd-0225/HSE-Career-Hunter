@@ -65,14 +65,14 @@ export async function saveProfile(input: ProfileInput): Promise<ActionResult> {
     const issue = parsed.error.issues[0];
     return { ok: false, error: `${issue.path.join(".") || "Profile"}: ${issue.message}` };
   }
-  const { supabase, user } = await requireUser();
-  const { data: current } = await supabase.from("profiles").select("profile_verified").eq("id", user.id).single();
+  const { db, user } = await requireUser();
+  const { data: current } = await db.from("profiles").select("profile_verified").eq("id", user.id).single();
   const values = {
     ...parsed.data,
     verified_at: parsed.data.profile_verified && !current?.profile_verified ? new Date().toISOString() : undefined,
   };
   if (!parsed.data.profile_verified) (values as Record<string, unknown>).verified_at = null;
-  const { error } = await supabase.from("profiles").update(values).eq("id", user.id);
+  const { error } = await db.from("profiles").update(values).eq("id", user.id);
   if (error) return { ok: false, error: error.message };
   revalidatePath("/", "layout");
   return { ok: true, message: "Profile saved." };
@@ -80,8 +80,8 @@ export async function saveProfile(input: ProfileInput): Promise<ActionResult> {
 
 /** Fills empty profile fields with what the brief states. Never overwrites existing values. */
 export async function loadStarterProfile(): Promise<ActionResult> {
-  const { supabase, user } = await requireUser();
-  const { data: p, error } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+  const { db, user } = await requireUser();
+  const { data: p, error } = await db.from("profiles").select("*").eq("id", user.id).single();
   if (error) return { ok: false, error: error.message };
   const update: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(STARTER_PROFILE)) {
@@ -93,7 +93,7 @@ export async function loadStarterProfile(): Promise<ActionResult> {
   if (Object.keys(update).length === 0) return { ok: true, message: "Your profile already has these details." };
   update.profile_verified = false;
   update.verified_at = null;
-  const { error: upErr } = await supabase.from("profiles").update(update).eq("id", user.id);
+  const { error: upErr } = await db.from("profiles").update(update).eq("id", user.id);
   if (upErr) return { ok: false, error: upErr.message };
   revalidatePath("/", "layout");
   return { ok: true, message: "Starter details added. Please check them and fill in anything missing." };
@@ -112,8 +112,8 @@ const prefsSchema = z.object({
 export async function savePreferences(input: z.input<typeof prefsSchema>): Promise<ActionResult> {
   const parsed = prefsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const { supabase, user } = await requireUser();
-  const { error } = await supabase.from("user_preferences").upsert({ user_id: user.id, ...parsed.data }, { onConflict: "user_id" });
+  const { db, user } = await requireUser();
+  const { error } = await db.from("user_preferences").upsert({ user_id: user.id, ...parsed.data }, { onConflict: "user_id" });
   if (error) return { ok: false, error: error.message };
   revalidatePath("/", "layout");
   return { ok: true, message: "Settings saved." };

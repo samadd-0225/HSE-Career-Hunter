@@ -24,17 +24,17 @@ function intervalLabel(m: number) {
 }
 
 export default async function MonitoringPage() {
-  const { supabase } = await requireUser();
+  const { db } = await requireUser();
   const prefs = await getPreferences();
   const [{ data: runs, error }, { data: notes }] = await Promise.all([
-    supabase.from("monitoring_runs").select("*").order("started_at", { ascending: false }).limit(50),
-    supabase.from("notifications").select("id, title, message, related_job_id, created_at, read_at").eq("notification_type", "new_match").order("created_at", { ascending: false }).limit(20),
+    db.from("monitoring_runs").select("*").order("started_at", { ascending: false }).limit(50),
+    db.from("notifications").select("id, title, message, related_job_id, created_at, read_at").eq("notification_type", "new_match").order("created_at", { ascending: false }).limit(20),
   ]);
   if (error) throw new Error(error.message);
   const all = runs ?? [];
   const lastScheduled = all.find((r) => r.trigger === "scheduled");
   const lastSuccess = all.find((r) => r.status === "succeeded" || r.status === "partial");
-  const cronConfigured = Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 32 && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const cronConfigured = Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 32 && (process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL));
   // Real, observed state only: "late" when no scheduled run has started for interval + 30 minutes.
   const lateBy = lastScheduled ? minutesOverdue(lastScheduled.started_at, prefs.monitoring_interval_minutes) : null;
   const schedulerStatus = !prefs.monitoring_enabled

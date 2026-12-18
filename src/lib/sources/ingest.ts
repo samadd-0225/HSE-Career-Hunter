@@ -1,11 +1,11 @@
 /**
  * Runs enabled sources, normalises and de-duplicates their jobs, scores new
- * ones with the matching engine and saves everything to Supabase, with a
+ * ones with the matching engine and saves everything to the database, with a
  * monitoring_runs record. Each source runs inside its own try/catch, so one
  * failing source never stops the others.
  */
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "@/lib/db/query";
 import { canonicaliseUrl } from "@/lib/jobs/fingerprint";
 import { scoreJob, type MatchResult } from "@/lib/matching/engine";
 import type { CandidateForMatching } from "@/lib/matching/engine";
@@ -65,13 +65,11 @@ export function scheduledQueriesPerRun(provider: "jooble" | "adzuna", intervalMi
  * Daily request accounting. With a signed-in client the database takes the
  * user from the session; the scheduled collector (service role) passes it.
  */
-export function quotaContext(supabase: SupabaseClient, serviceUserId?: string): ProviderContext {
+export function quotaContext(db: Db): ProviderContext {
   return {
     reserve: async (bucket) => {
       const limit = DAILY_LIMITS[bucket.split(":")[0]] ?? 100;
-      const { data, error } = serviceUserId
-        ? await supabase.rpc("reserve_provider_request_for", { p_user: serviceUserId, p_bucket: bucket, p_limit: limit })
-        : await supabase.rpc("reserve_provider_request", { p_bucket: bucket, p_limit: limit });
+      const { data, error } = await db.rpc("reserve_provider_request", { p_bucket: bucket, p_limit: limit });
       if (error) throw new ProviderError("http", `Could not record API usage: ${error.message}`);
       return data === true;
     },
@@ -160,8 +158,8 @@ export function matchRowFor(userId: string, jobId: string, m: MatchResult) {
   };
 }
 
-async function loadIndex(supabase: SupabaseClient, userId: string): Promise<DuplicateIndex> {
-  const { data, error } = await supabase
+async function loadIndex(db: Db, userId: string): Promise<DuplicateIndex> {
+  const { data, error } = await db
     .from("jobs")
     .select("id, source_name, source_job_id, canonical_url, company, title, location, content_hash, sources")
     .eq("user_id", userId)
@@ -172,18 +170,18 @@ async function loadIndex(supabase: SupabaseClient, userId: string): Promise<Dupl
 }
 
 /** Records that an existing job was seen again, keeping every source it came from. */
-async function touchDuplicate(supabase: SupabaseClient, userId: string, existing: ExistingJobKey, job: NormalisedJob, sourceId: string, now: string) {
+async function touchDuplicate(db: Db, userId: string, existing: ExistingJobKey, job: NormalisedJob, sourceId: string, now: string) {
   const sources = existing.sources ?? [];
   const known = sources.some((p) => p.source_name === job.sourceName && (p.source_job_id ?? null) === (job.sourceJobId ?? null)) ||
     (existing.source_name === job.sourceName && existing.source_job_id === job.sourceJobId);
   const next = known ? sources : [...sources, { source_name: job.sourceName, source_job_id: job.sourceJobId, job_url: job.jobUrl, source_id: sourceId, first_seen_at: now }].slice(-20);
   existing.sources = next;
-  const { error } = await supabase.from("jobs").update({ last_seen_at: now, sources: next }).eq("id", existing.id).eq("user_id", userId);
+  const { error } = await db.from("jobs").update({ last_seen_at: now, sources: next }).eq("id", existing.id).eq("user_id", userId);
   if (error) throw new Error(`Could not update a duplicate job: ${error.message}`);
 }
 
 export interface RunOptions {
-  supabase: SupabaseClient;
+  db: Db;
   userId: string;
   sources: StoredSource[];
   keywordSets: KeywordSet[];
@@ -194,29 +192,27 @@ export interface RunOptions {
   scheduledFor?: string;
   /** Monitoring interval, used to spread API quotas over the day (scheduled runs). */
   intervalMinutes?: number;
-  /** Set when running with the service role (scheduled collector). */
-  serviceRole?: boolean;
 }
 
 export async function runSources(opts: RunOptions): Promise<RunSummary> {
-  const { supabase, userId } = opts;
+  const { db, userId } = opts;
 
   // Overlap protection: don't start while another run from the last 10 minutes is still going.
   const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   // Runs stuck in "running" for over 30 minutes (e.g. a timed-out function) are closed as failed.
-  await supabase
+  await db
     .from("monitoring_runs")
     .update({ status: "failed", completed_at: new Date().toISOString(), errors: [{ source: "run", error: "Run did not finish (timed out or interrupted)." }] })
     .eq("user_id", userId)
     .eq("status", "running")
     .lt("started_at", new Date(Date.now() - 30 * 60 * 1000).toISOString());
-  const { data: running } = await supabase.from("monitoring_runs").select("id").eq("user_id", userId).eq("status", "running").gte("started_at", tenMinAgo).limit(1);
+  const { data: running } = await db.from("monitoring_runs").select("id").eq("user_id", userId).eq("status", "running").gte("started_at", tenMinAgo).limit(1);
   if (running?.length) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "Another search is still running. Try again in a minute." };
 
   const fetchable = opts.sources.filter((s) => s.enabled && s.provider_name !== "linkedin_post" && s.provider_name !== "saved_search");
   if (fetchable.length === 0) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "No enabled sources to search. Add one on the Job Sources page." };
 
-  const { data: run, error: runErr } = await supabase
+  const { data: run, error: runErr } = await db
     .from("monitoring_runs")
     .insert({
       user_id: userId,
@@ -230,15 +226,15 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
   if (runErr?.code === "23505") return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "This scheduled slot has already run." };
   if (runErr) throw new Error(`Could not start the run: ${runErr.message}`);
 
-  const { count: runsToday } = await supabase
+  const { count: runsToday } = await db
     .from("monitoring_runs")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
     .gte("started_at", new Date(new Date().toISOString().slice(0, 10)).toISOString());
   const rotation = Math.max(0, (runsToday ?? 1) - 1);
 
-  const ctx = quotaContext(supabase, opts.serviceRole ? userId : undefined);
-  const index = await loadIndex(supabase, userId);
+  const ctx = quotaContext(db);
+  const index = await loadIndex(db, userId);
   const results: SourceRunResult[] = [];
   const goodMatches: { jobId: string; title: string; company: string | null; location: string | null; score: number }[] = [];
 
@@ -278,7 +274,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
         const hash = jobFingerprint(job);
         const dup = index.find(job, hash);
         if (dup) {
-          await touchDuplicate(supabase, userId, dup.existing, job, source.id, now);
+          await touchDuplicate(db, userId, dup.existing, job, source.id, now);
           result.duplicates++;
           continue;
         }
@@ -287,7 +283,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
         // A genuinely different vacancy can share text with another (same source, different id):
         // keep it, but without the unique fingerprint/URL so the database accepts it.
         const row = jobRow(userId, source.id, job, index.hashTaken(hash) ? null : hash, index.urlTaken(canonical) ? null : canonical, match, now);
-        const { data: inserted, error } = await supabase.from("jobs").insert(row).select("id").single();
+        const { data: inserted, error } = await db.from("jobs").insert(row).select("id").single();
         if (error) {
           if (error.code === "23505") {
             result.duplicates++;
@@ -295,17 +291,17 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
           }
           throw new Error(`Could not save "${job.title}": ${error.message}`);
         }
-        const { error: mErr } = await supabase.from("job_matches").insert(matchRowFor(userId, inserted.id, match));
+        const { error: mErr } = await db.from("job_matches").insert(matchRowFor(userId, inserted.id, match));
         if (mErr) throw new Error(`Saved "${job.title}" but not its match score: ${mErr.message}`);
         index.add({ id: inserted.id, source_name: job.sourceName, source_job_id: job.sourceJobId, canonical_url: row.canonical_url, company: job.company, title: job.title, location: job.location, content_hash: row.content_hash, sources: row.sources });
         result.new_jobs++;
         if (match.score >= opts.minimumScore) goodMatches.push({ jobId: inserted.id, title: job.title, company: job.company, location: job.location ?? job.country, score: match.score });
       }
-      await supabase.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5) } }).eq("id", source.id).eq("user_id", userId);
+      await db.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5) } }).eq("id", source.id).eq("user_id", userId);
     } catch (e) {
       result.status = "failed";
       result.error = e instanceof Error ? e.message : "Unknown error";
-      await supabase.from("job_sources").update({ last_error: result.error.slice(0, 500), last_checked_at: now }).eq("id", source.id).eq("user_id", userId);
+      await db.from("job_sources").update({ last_error: result.error.slice(0, 500), last_checked_at: now }).eq("id", source.id).eq("user_id", userId);
     }
     results.push(result);
   }
@@ -314,7 +310,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
   const ok = results.filter((r) => r.status === "ok").length;
   const status: RunSummary["status"] = failed === 0 ? (ok > 0 ? "succeeded" : "skipped") : ok > 0 ? "partial" : "failed";
   const totals = results.reduce((a, r) => ({ found: a.found + r.found, newJobs: a.newJobs + r.new_jobs, duplicates: a.duplicates + r.duplicates }), { found: 0, newJobs: 0, duplicates: 0 });
-  await supabase
+  await db
     .from("monitoring_runs")
     .update({
       completed_at: new Date().toISOString(),
@@ -338,7 +334,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
       related_job_id: m.jobId,
       dedupe_key: `new_match:${m.jobId}`,
     }));
-    const { error: nErr } = await supabase.from("notifications").upsert(rows, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true });
+    const { error: nErr } = await db.from("notifications").upsert(rows, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true });
     if (nErr) results.push({ source_id: "notifications", name: "Notifications", status: "failed", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: `Could not save notifications: ${nErr.message}`, notes: [] });
   }
   const newAboveMinimum = goodMatches.length;

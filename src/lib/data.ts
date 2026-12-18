@@ -2,33 +2,60 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { isSupabaseConfigured } from "@/lib/env";
+import { createUserDb } from "@/lib/db/server";
+import { getSessionUser } from "@/lib/auth/server";
+import { isBackendConfigured } from "@/lib/env";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
 
-/** Verifies the session with Supabase Auth and returns the user, or redirects. */
+/**
+ * Verifies the session with Neon Auth and returns the user with a database
+ * handle bound to them (Row Level Security applies), or redirects.
+ */
 export const requireUser = cache(async () => {
   // Always render per request: these pages depend on the signed-in user and runtime env.
   await connection();
-  if (!isSupabaseConfigured()) redirect("/setup");
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) redirect("/login");
-  return { supabase, user: data.user };
+  if (!isBackendConfigured()) redirect("/setup");
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  const db = createUserDb(user.id);
+  await ensureUserRows(db, user);
+  return { db, user };
 });
 
+// Users whose profile and settings rows are known to exist (per server process).
+const ensuredUsers = new Set<string>();
+
+/**
+ * Creates the profile and settings rows on a user's first visit. Every other
+ * table refers to the profile, and the scheduler reads the settings row, so
+ * this runs before any page or action uses the database. Supabase did this
+ * with a trigger on its auth table; Neon Auth's table belongs to Neon, so the
+ * app does it here instead.
+ */
+async function ensureUserRows(db: ReturnType<typeof createUserDb>, user: { id: string; email: string; name: string | null }) {
+  if (ensuredUsers.has(user.id)) return;
+  const { error: pErr } = await db
+    .from("profiles")
+    .upsert({ id: user.id, email: user.email, full_name: user.name }, { onConflict: "id", ignoreDuplicates: true });
+  if (pErr) throw new Error(`Could not set up your profile: ${pErr.message}`);
+  const { error: sErr } = await db.from("user_preferences").upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
+  if (sErr) throw new Error(`Could not set up your settings: ${sErr.message}`);
+  ensuredUsers.add(user.id);
+}
+
 export const getProfile = cache(async (): Promise<Profile> => {
-  const { supabase, user } = await requireUser();
-  const { data, error } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  const { db, user } = await requireUser();
+  const { data, error } = await db.from("profiles").select("*").eq("id", user.id).maybeSingle();
   if (error) throw new Error(`Could not load your profile: ${error.message}`);
   if (!data) {
-    // The auth trigger normally creates this row; recover if it is missing.
-    const { data: created, error: insertError } = await supabase
+    // First visit after sign-up: create the profile row.
+    // on conflict do nothing: two pages loading at once must not fail.
+    const { error: insertError } = await db
       .from("profiles")
-      .insert({ id: user.id, email: user.email })
-      .select("*")
-      .single();
+      .upsert({ id: user.id, email: user.email, full_name: user.name }, { onConflict: "id", ignoreDuplicates: true });
     if (insertError) throw new Error(`Could not create your profile: ${insertError.message}`);
+    const { data: created, error: reloadError } = await db.from("profiles").select("*").eq("id", user.id).single();
+    if (reloadError) throw new Error(`Could not load your profile: ${reloadError.message}`);
     return normaliseProfileRow(created);
   }
   return normaliseProfileRow(data);
@@ -47,12 +74,14 @@ export const DEFAULT_PREFERENCES: Preferences = {
 };
 
 export const getPreferences = cache(async (): Promise<Preferences> => {
-  const { supabase, user } = await requireUser();
-  const { data, error } = await supabase.from("user_preferences").select("*").eq("user_id", user.id).maybeSingle();
+  const { db, user } = await requireUser();
+  const { data, error } = await db.from("user_preferences").select("*").eq("user_id", user.id).maybeSingle();
   if (error) throw new Error(`Could not load your settings: ${error.message}`);
   if (!data) {
-    const { data: created, error: insertError } = await supabase.from("user_preferences").insert({ user_id: user.id }).select("*").single();
+    const { error: insertError } = await db.from("user_preferences").upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
     if (insertError) throw new Error(`Could not create your settings: ${insertError.message}`);
+    const { data: created, error: reloadError } = await db.from("user_preferences").select("*").eq("user_id", user.id).single();
+    if (reloadError) throw new Error(`Could not load your settings: ${reloadError.message}`);
     return { ...DEFAULT_PREFERENCES, ...created };
   }
   return { ...DEFAULT_PREFERENCES, ...data };
@@ -123,8 +152,8 @@ export function effectiveScore(m: MatchRow | null): number | null {
  * server and uses the effective score (your manual correction wins).
  */
 export async function listJobs(opts: { minScore?: number | null; limit?: number; sort?: "score" | "newest" } = {}): Promise<JobWithMatch[]> {
-  const { supabase } = await requireUser();
-  const { data, error } = await supabase
+  const { db } = await requireUser();
+  const { data, error } = await db
     .from("jobs")
     .select("*, job_matches(*)")
     .eq("is_demo", false)

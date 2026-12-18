@@ -1,9 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
+import { getAuth, isAuthConfigured } from "@/lib/auth/server";
 
 export type AuthState = { error?: string; message?: string } | undefined;
 
@@ -17,35 +16,41 @@ function safeNext(next: FormDataEntryValue | null): string {
   return v.startsWith("/") && !v.startsWith("//") ? v : "/";
 }
 
+function authError(error: { message?: string; code?: string; status?: number } | null | undefined): string {
+  if (!error) return "Something went wrong. Please try again.";
+  if (error.code === "INVALID_EMAIL_OR_PASSWORD" || error.status === 401) return "Email or password is incorrect.";
+  if (error.code === "USER_ALREADY_EXISTS" || error.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL") return "An account with this email already exists. Sign in instead.";
+  if (error.code === "EMAIL_NOT_VERIFIED") return "Confirm your email first: check your inbox, then sign in.";
+  return error.message || "Something went wrong. Please try again.";
+}
+
 export async function signIn(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  if (!isAuthConfigured()) redirect("/setup");
   const parsed = credentials.safeParse({ email: formData.get("email"), password: formData.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
-  if (error) return { error: error.message === "Invalid login credentials" ? "Email or password is incorrect." : error.message };
+  const { error } = await getAuth().signIn.email({ email: parsed.data.email, password: parsed.data.password });
+  if (error) return { error: authError(error) };
   redirect(safeNext(formData.get("next")));
 }
 
 export async function signUp(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  if (!isAuthConfigured()) redirect("/setup");
   const parsed = credentials
     .extend({ full_name: z.string().trim().min(2, "Enter your name.").max(120) })
     .safeParse({ email: formData.get("email"), password: formData.get("password"), full_name: formData.get("full_name") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const supabase = await createClient();
-  const h = await headers();
-  const origin = h.get("origin") ?? `https://${h.get("host")}`;
-  const { data, error } = await supabase.auth.signUp({
+  const { data, error } = await getAuth().signUp.email({
     email: parsed.data.email,
     password: parsed.data.password,
-    options: { data: { full_name: parsed.data.full_name }, emailRedirectTo: `${origin}/auth/callback` },
+    name: parsed.data.full_name,
   });
-  if (error) return { error: error.message };
-  if (!data.session) return { message: "Check your inbox and confirm your email, then sign in." };
+  if (error) return { error: authError(error) };
+  // With "verify email at sign-up" on in Neon Auth, there is no session yet.
+  if (!(data as { token?: string | null } | null)?.token) return { message: "Check your inbox and confirm your email, then sign in." };
   redirect("/profile");
 }
 
 export async function signOut() {
-  const supabase = await createClient();
-  await supabase.auth.signOut();
+  if (isAuthConfigured()) await getAuth().signOut();
   redirect("/login");
 }

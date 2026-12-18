@@ -19,17 +19,17 @@ const TYPE_LABEL: Record<string, string> = {
 };
 
 export default async function SourcesPage() {
-  const { supabase } = await requireUser();
+  const { db } = await requireUser();
   const prefs = await getPreferences();
   const today = new Date().toISOString().slice(0, 10);
   const [{ data: sources, error }, { data: keywordSets, error: kErr }, { data: usage }] = await Promise.all([
-    supabase.from("job_sources").select("*").order("created_at"),
-    supabase.from("search_queries").select("*").order("created_at"),
-    supabase.from("provider_usage").select("bucket, requests").eq("usage_date", today),
+    db.from("job_sources").select("*").order("created_at"),
+    db.from("search_queries").select("*").order("created_at"),
+    db.from("provider_usage").select("bucket, requests").eq("usage_date", today),
   ]);
   if (error) throw new Error(error.message);
   if (kErr) throw new Error(kErr.message);
-  const items = integrationStatuses().filter((i) => !["supabase", "gmail", "anthropic", "scheduler"].includes(i.key));
+  const items = integrationStatuses().filter((i) => !["database", "auth", "storage", "gmail", "anthropic", "scheduler"].includes(i.key));
   const regions = joobleRegions();
   const usageRows = (usage ?? []).map((u) => ({
     bucket: u.bucket as string,

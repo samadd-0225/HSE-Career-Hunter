@@ -24,9 +24,9 @@ The in-app **Settings** and **Job Sources** pages show which integrations are wo
 
 ## What works now
 
-- **Sign up / sign in** with Supabase Auth (email + password). Every page and server action re-checks the user; Row Level Security protects every table and the CV bucket.
+- **Sign up / sign in** with Neon Auth (email + password). Every page and server action re-checks the user. Every database query runs as a limited `app_user` role with your user id set, so Row Level Security decides what you can read and change.
 - **Candidate profile**: every field editable. "Load starter profile" fills empty fields from the brief (role, organisation, NEBOSH IGC, degree, experience areas). Dates, phone, years of experience and nationality are left empty for you to add; nothing is invented.
-- **CV versions**: upload PDF or .docx (10 MB max) to a private bucket. Files are checked by content, read, and the skills/certifications found are offered for you to tick before anything is added to your profile. Four CV types (HSE Engineer, Environmental / Sustainability, HSE Compliance, International HSE), one default, download via a 60-second signed link, delete.
+- **CV versions**: upload PDF or .docx (4 MB max, because Vercel limits request bodies to 4.5 MB) to a private Neon Storage bucket. Files are checked by content, read, and the skills/certifications found are offered for you to tick before anything is added to your profile. Four CV types (HSE Engineer, Environmental / Sustainability, HSE Compliance, International HSE), one default, download via a 60-second signed link, delete.
 - **LinkedIn posts** (Discover Jobs): paste the text of a vacancy someone typed as a normal LinkedIn post. The app finds the role(s), company, location, salary, accommodation, visa, rotation, email/phone and requirements, scores each role, and drafts an application email. LinkedIn is **not** scraped and the app never logs in to it, as LinkedIn's terms forbid that; the post link is stored only as a reference.
 - **Matching engine** (no AI key needed): Experience 25, Qualifications 20, Technical 20, Responsibilities 15, Industry 10, Location 10. Mandatory requirements (degree, certifications, years, nationality, right to work, registration) are shown separately as met / not met / needs checking. An unmet mandatory requirement caps the score at 69 so it drops below the 70% line. Unknown facts are never assumed.
 - **70% focus**: Best Matches, the dashboard feed and the Application Writer show only jobs at or above your minimum (default 70, editable in Settings). Lower jobs stay in All Opportunities behind a "Show jobs below 70%" toggle.
@@ -59,20 +59,20 @@ npm install
 cp .env.example .env.local      # PowerShell: Copy-Item .env.example .env.local
 ```
 
-### Option A: Supabase cloud (free tier)
+### Neon (database, sign-in and CV storage)
 
-1. Create a project at supabase.com.
-2. In the SQL editor, run the three files in `supabase/migrations/` in name order (or `npx supabase link` then `npx supabase db push`).
-3. Put the project URL and anon key in `.env.local`.
-4. Authentication > URL configuration: set the Site URL to your app URL and add `<app-url>/auth/callback` as a redirect URL. With email confirmation on (the default), new users confirm by email before signing in.
+1. In the Neon console, create a project (free plan) and turn on **Auth** for its branch. Create a private storage bucket (the app expects `uploads`).
+2. Fill in `.env.local` from the console: `DATABASE_URL` (direct) and `DATABASE_URL_POOLED`, `NEON_AUTH_BASE_URL`, the storage values, and a random 32+ character `NEON_AUTH_COOKIE_SECRET`.
+3. Create the tables, roles and security rules:
 
-### Option B: local Supabase (needs Docker)
+   ```bash
+   npm run db:migrate          # applies db/migrations in order; safe to re-run
+   npm run db:status           # shows applied and pending files
+   ```
 
-```bash
-npx supabase start        # applies supabase/migrations automatically
-```
+4. Before deploying, add the site's address (for example `https://your-app.vercel.app`) to the trusted domains under Neon Auth, otherwise sign-in fails with "Invalid origin". Set the same environment variables on the host; `NEON_AUTH_COOKIE_SECRET` must also be present at build time.
 
-Use the printed API URL and anon key in `.env.local`.
+How the data stays private: the app connects as the database owner, but for each signed-in request it runs `set local role app_user` and sets `app.user_id` inside a short transaction, so the Row Level Security policies in `db/migrations/0002_rls.sql` apply to every query. Only the scheduled collector uses the owner connection, and only to list who has monitoring on; each user's collection then runs as that user.
 
 ### Run
 
@@ -82,7 +82,7 @@ npm run dev               # http://localhost:3000
 
 ## Turning on scheduled monitoring
 
-1. On the server (e.g. Vercel project settings): set `CRON_SECRET` to 32+ random characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) and `SUPABASE_SERVICE_ROLE_KEY`. The service key is used only by the collection endpoint.
+1. On the server (e.g. Vercel project settings): set `CRON_SECRET` to 32+ random characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) next to the database settings.
 2. In GitHub, under Settings > Secrets and variables > Actions, add `APP_URL` (the deployed address) and `CRON_SECRET` (the same value).
 3. In the Actions tab, run "Job monitoring" once by hand and check the Monitoring Centre.
 
@@ -96,9 +96,10 @@ npm run typecheck
 npm run lint
 npm run build
 ADMIN_DATABASE_URL=postgres://postgres@localhost/postgres npm run test:db   # migrations + RLS on plain PostgreSQL
+TEST_DATABASE_URL=<printed by test:db> npx vitest run tests/db.integration.test.ts   # the app's database layer
 ```
 
-`test:db` applies the migrations to a throwaway database with a small stand-in for Supabase's `auth` and `storage` schemas, then checks that one user can never read, insert into or attach to another user's rows or files.
+`test:db` builds a throwaway database the way Neon is set up: a non-superuser owner runs `scripts/migrate.mjs`, with a small stand-in for Neon Auth's `neon_auth."user"` table. It then checks that one user can never read, insert into or attach to another user's rows. The integration test runs the app's own query layer against that database.
 
 Job source providers are tested against a stubbed `fetch` with payloads shaped like the documented and live responses. To run the app end to end against a local mock of every source, set `ALLOW_SOURCE_BASE_URL_OVERRIDE=true` together with `GREENHOUSE_BASE_URL`, `LEVER_BASE_URL`, `JOOBLE_BASE_URL` and `ADZUNA_BASE_URL`. This also allows `http://` and local addresses, so **never set it in production**.
 
@@ -116,8 +117,11 @@ src/lib/monitoring/        cron schedule helpers and the scheduled collector
 src/app/api/cron/collect/  protected collection endpoint
 src/lib/sources/           job source providers, HTTP/robots helpers, de-duplication, ingest pipeline
 src/proxy.ts               session refresh and signed-out redirect
-supabase/migrations/       schema, RLS policies, private CV bucket
-supabase/tests/            RLS test (plain PostgreSQL)
+src/lib/db/                query builder over node-postgres; per-user transactions with RLS
+src/lib/auth/              Neon Auth setup
+src/lib/storage.ts         private CV files on Neon Storage (S3-compatible)
+db/migrations/             roles, schema and RLS policies (applied by scripts/migrate.mjs)
+db/tests/                  RLS test (plain PostgreSQL)
 ```
 
 ## Security notes
@@ -125,13 +129,14 @@ supabase/tests/            RLS test (plain PostgreSQL)
 - All keys are server-side environment variables; `.env*` files are git-ignored (except `.env.example`).
 - `job_sources.configuration` rejects credential-like keys at the database level.
 - Job descriptions and posts are rendered as plain text; links in them are not followed and instructions in them are ignored.
-- CV files live in a private bucket under `<user_id>/`; storage policies restrict each user to their own folder.
+- CV files live in a private bucket under `<user_id>/`. Only the server reads and writes them, after checking the session; downloads use 60-second signed links.
 - Source requests have timeouts, bounded retries (429/5xx), a response size cap and no logging of URLs, because some APIs carry keys in the URL. Addresses you type in (feeds, career pages) must be public `https://` URLs; private and local addresses are refused.
 - Drafts only: `user_preferences.automation_mode` can only be `draft_only`.
 
 ## Troubleshooting
 
-- **Redirected to /setup**: `NEXT_PUBLIC_SUPABASE_URL` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` is missing. Restart the dev server after editing `.env.local`.
-- **"Check your inbox" after sign-up**: email confirmation is on in Supabase. Click the link, or turn confirmation off for local testing.
+- **Redirected to /setup**: `DATABASE_URL`, `NEON_AUTH_BASE_URL` or `NEON_AUTH_COOKIE_SECRET` (32+ characters) is missing. Restart the dev server after editing `.env.local`.
+- **"Invalid origin" on sign-in**: add the site's address to the trusted domains under Neon Auth.
+- **"Check your inbox" after sign-up**: "Verify email at sign-up" is on in Neon Auth. Click the link, or turn it off for local testing.
 - **CV "couldn't read"**: scanned PDFs have no text layer. Upload a text-based PDF or a .docx.
 - **"No job title found"** on a post: type the job title in the box under the post and analyse again.

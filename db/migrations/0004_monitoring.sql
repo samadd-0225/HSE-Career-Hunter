@@ -33,5 +33,5 @@ begin
 end;
 $$;
 
-revoke all on function public.reserve_provider_request_for(uuid, text, integer) from public, anon, authenticated;
-grant execute on function public.reserve_provider_request_for(uuid, text, integer) to service_role;
+revoke all on function public.reserve_provider_request_for(uuid, text, integer) from public, app_user;
+grant execute on function public.reserve_provider_request_for(uuid, text, integer) to current_user;

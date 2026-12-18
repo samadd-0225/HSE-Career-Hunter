@@ -44,7 +44,7 @@ function hashFor(title: string, text: string) {
 export async function analyseLinkedInPost(input: z.input<typeof postSchema>): Promise<AnalyseResult> {
   const parsed = postSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const { supabase } = await requireUser();
+  const { db } = await requireUser();
   const [profile, prefs] = await Promise.all([getProfile(), getPreferences()]);
   const post = parseLinkedInPost(parsed.data.text, parsed.data.url || null);
 
@@ -56,7 +56,7 @@ export async function analyseLinkedInPost(input: z.input<typeof postSchema>): Pr
 
   const candidate = toCandidate(profile, prefs);
   const hashes = roles.map((r) => hashFor(r.title, post.cleanedText));
-  const { data: existing } = await supabase.from("jobs").select("id, content_hash").in("content_hash", hashes);
+  const { data: existing } = await db.from("jobs").select("id, content_hash").in("content_hash", hashes);
 
   const analysed = roles.map((r, i) => {
     const match = scoreJob(
@@ -81,10 +81,10 @@ const saveSchema = postSchema.extend({
     .refine((v) => !v || /^https:\/\/[^\s]+$/i.test(v), "Poster profile link must start with https://"),
 });
 
-async function ensureLinkedInSource(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], userId: string) {
-  const { data } = await supabase.from("job_sources").select("id").eq("user_id", userId).eq("provider_name", LINKEDIN_SOURCE.provider_name).maybeSingle();
+async function ensureLinkedInSource(db: Awaited<ReturnType<typeof requireUser>>["db"], userId: string) {
+  const { data } = await db.from("job_sources").select("id").eq("user_id", userId).eq("provider_name", LINKEDIN_SOURCE.provider_name).maybeSingle();
   if (data) return data.id as string;
-  const { data: created, error } = await supabase
+  const { data: created, error } = await db
     .from("job_sources")
     .insert({ user_id: userId, ...LINKEDIN_SOURCE, configuration: { note: "Vacancies pasted from LinkedIn posts. LinkedIn is not scraped." } })
     .select("id")
@@ -97,29 +97,29 @@ async function ensureLinkedInSource(supabase: Awaited<ReturnType<typeof requireU
 export async function saveLinkedInJob(input: z.input<typeof saveSchema>): Promise<ActionResult & { jobId?: string }> {
   const parsed = saveSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const { supabase, user } = await requireUser();
+  const { db, user } = await requireUser();
   const [profile, prefs] = await Promise.all([getProfile(), getPreferences()]);
   const post = parseLinkedInPost(parsed.data.text, parsed.data.url || null);
   const title = parsed.data.title;
   const hash = hashFor(title, post.cleanedText);
 
-  const { data: dup } = await supabase.from("jobs").select("id").eq("content_hash", hash).maybeSingle();
+  const { data: dup } = await db.from("jobs").select("id").eq("content_hash", hash).maybeSingle();
   if (dup) return { ok: true, jobId: dup.id, message: "Already saved. Opening the existing job." };
 
   if (post.postUrl) {
-    const { data: urlDup } = await supabase.from("jobs").select("id, title").eq("job_url", post.postUrl).ilike("title", title.replace(/[%_\\]/g, (m) => `\\${m}`)).limit(1).maybeSingle();
+    const { data: urlDup } = await db.from("jobs").select("id, title").eq("job_url", post.postUrl).ilike("title", title.replace(/[%_\\]/g, (m) => `\\${m}`)).limit(1).maybeSingle();
     // Several roles can share one post URL; only treat it as a duplicate when the title matches.
     if (urlDup) return { ok: true, jobId: urlDup.id, message: "Already saved from this post." };
   }
 
-  const sourceId = await ensureLinkedInSource(supabase, user.id);
+  const sourceId = await ensureLinkedInSource(db, user.id);
   const match = scoreJob(
     { title, description: post.cleanedText, company: post.company, country: post.country, workArrangement: post.workArrangement, visaSponsorship: post.visaSponsorship },
     toCandidate(profile, prefs),
   );
   const req = match.requirements;
 
-  const { data: job, error } = await supabase
+  const { data: job, error } = await db
     .from("jobs")
     .insert({
       user_id: user.id,
@@ -160,7 +160,7 @@ export async function saveLinkedInJob(input: z.input<typeof saveSchema>): Promis
     .single();
   if (error) return { ok: false, error: error.message };
 
-  const { error: matchErr } = await supabase.from("job_matches").insert(matchRowFor(user.id, job.id, match));
+  const { error: matchErr } = await db.from("job_matches").insert(matchRowFor(user.id, job.id, match));
   if (matchErr) return { ok: false, error: `Job saved but scoring failed to save: ${matchErr.message}` };
 
   // Contact details that appear in the post itself (priority 1 in the brief).
@@ -173,7 +173,7 @@ export async function saveLinkedInJob(input: z.input<typeof saveSchema>): Promis
     contacts.push({ user_id: user.id, job_id: job.id, recruiter_name: parsed.data.posterName || null, company: post.company, email: null, phone: post.phones[0] ?? null, profile_url: parsed.data.posterProfileUrl || null, source_url: post.postUrl, source_description: sourceDescription, verification_status: "from_job_advert" });
   }
   if (contacts.length) {
-    const { error: cErr } = await supabase.from("recruiter_contacts").insert(contacts);
+    const { error: cErr } = await db.from("recruiter_contacts").insert(contacts);
     if (cErr) return { ok: true, jobId: job.id, message: `Job saved, but contact details failed to save: ${cErr.message}` };
   }
 
@@ -191,15 +191,15 @@ const uuid = z.uuid();
 /** Re-runs the matching engine for a job against the current profile. */
 export async function rescoreJob(jobId: string): Promise<ActionResult> {
   if (!uuid.safeParse(jobId).success) return { ok: false, error: "Invalid job." };
-  const { supabase, user } = await requireUser();
+  const { db, user } = await requireUser();
   const [profile, prefs] = await Promise.all([getProfile(), getPreferences()]);
-  const { data: job, error } = await supabase.from("jobs").select("*").eq("id", jobId).single();
+  const { data: job, error } = await db.from("jobs").select("*").eq("id", jobId).single();
   if (error || !job) return { ok: false, error: "Job not found." };
   const match = scoreJob(
     { title: job.title, description: job.description ?? "", company: job.company, country: job.country, workArrangement: job.work_arrangement, visaSponsorship: job.visa_sponsorship },
     toCandidate(profile, prefs),
   );
-  const { error: upErr } = await supabase.from("job_matches").upsert(matchRowFor(user.id, jobId, match), { onConflict: "user_id,job_id" });
+  const { error: upErr } = await db.from("job_matches").upsert(matchRowFor(user.id, jobId, match), { onConflict: "user_id,job_id" });
   if (upErr) return { ok: false, error: upErr.message };
   revalidatePath("/", "layout");
   return { ok: true, message: `Re-analysed: ${match.score}%.` };
@@ -207,16 +207,16 @@ export async function rescoreJob(jobId: string): Promise<ActionResult> {
 
 /** Re-scores every saved job (e.g. after the profile changes). */
 export async function rescoreAllJobs(): Promise<ActionResult> {
-  const { supabase, user } = await requireUser();
+  const { db, user } = await requireUser();
   const [profile, prefs] = await Promise.all([getProfile(), getPreferences()]);
-  const { data: jobs, error } = await supabase.from("jobs").select("id, title, description, company, country, work_arrangement, visa_sponsorship").eq("is_demo", false).limit(2000);
+  const { data: jobs, error } = await db.from("jobs").select("id, title, description, company, country, work_arrangement, visa_sponsorship").eq("is_demo", false).limit(2000);
   if (error) return { ok: false, error: error.message };
   const candidate = toCandidate(profile, prefs);
   const rows = (jobs ?? []).map((j) =>
     matchRowFor(user.id, j.id, scoreJob({ title: j.title, description: j.description ?? "", company: j.company, country: j.country, workArrangement: j.work_arrangement, visaSponsorship: j.visa_sponsorship }, candidate)),
   );
   if (rows.length) {
-    const { error: upErr } = await supabase.from("job_matches").upsert(rows, { onConflict: "user_id,job_id" });
+    const { error: upErr } = await db.from("job_matches").upsert(rows, { onConflict: "user_id,job_id" });
     if (upErr) return { ok: false, error: upErr.message };
   }
   revalidatePath("/", "layout");
@@ -227,8 +227,8 @@ export async function saveMatchFeedback(jobId: string, input: { manualScore: num
   const schema = z.object({ manualScore: z.number().int().min(0).max(100).nullable(), feedback: z.string().trim().max(2000) });
   const parsed = schema.safeParse(input);
   if (!uuid.safeParse(jobId).success || !parsed.success) return { ok: false, error: "Score must be between 0 and 100." };
-  const { supabase, user } = await requireUser();
-  const { error } = await supabase
+  const { db, user } = await requireUser();
+  const { error } = await db
     .from("job_matches")
     .update({ manual_score: parsed.data.manualScore, feedback: parsed.data.feedback || null, reviewed: true })
     .eq("job_id", jobId)
@@ -240,8 +240,8 @@ export async function saveMatchFeedback(jobId: string, input: { manualScore: num
 
 export async function deleteJob(jobId: string): Promise<ActionResult> {
   if (!uuid.safeParse(jobId).success) return { ok: false, error: "Invalid job." };
-  const { supabase, user } = await requireUser();
-  const { error } = await supabase.from("jobs").delete().eq("id", jobId).eq("user_id", user.id);
+  const { db, user } = await requireUser();
+  const { error } = await db.from("jobs").delete().eq("id", jobId).eq("user_id", user.id);
   if (error) return { ok: false, error: error.message };
   revalidatePath("/", "layout");
   return { ok: true, message: "Job removed." };
