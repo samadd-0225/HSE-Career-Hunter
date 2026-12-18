@@ -8,14 +8,18 @@ The look follows the candidate's portfolio site: Plus Jakarta Sans, a light back
 
 ## Status
 
+## Autopilot (personal, zero-setup)
+
+This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting env) names who may have an account; without it the first account ever created is the owner and sign-up closes. Once the owner uploads a CV, the app fills the profile from it, builds the search titles ("From your CV"), adds the job sources that need no input (Jooble for keyed countries, Adzuna for the best-ranked covered country, and checked Gulf employers on Workable, see `src/lib/autopilot/plan.ts`), and starts a first search. The scheduler keeps it all in place every 30 minutes. `AUTOPILOT_DISABLED=true` switches this off.
+
 | Phase | What | State |
 |---|---|---|
 | 1 | Foundation: auth, database + RLS, dashboard, profile, CV upload, LinkedIn post scoring | **Done** |
 | 2 | Job discovery: Jooble, Adzuna, Greenhouse, Lever, RSS, career pages | **Done** (live API checks: see below) |
 | 3 | Scheduled monitoring (GitHub Actions, every 30 min) | **Done** (goes live once deployed and the secrets are set) |
 | 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Partly done |
-| 5 | Recruiter discovery | Not started (contacts stated in pasted posts are already captured) |
-| 6 | Application writer: cover letters, recruiter messages | Not started (short email already works) |
+| 5 | Recruiter discovery: contacts stated in adverts, recruitment addresses on employers' own careers pages, each with its source | Done |
+| 6 | Application writer: cover letter, email, LinkedIn message, CV choice; edit, regenerate, save | Done |
 | 7 | Gmail drafts (gmail.compose only) | Not started |
 | 8 | Tracking and notifications | Not started |
 | 9 | Production readiness | Not started |
