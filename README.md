@@ -17,12 +17,12 @@ This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting 
 | 1 | Foundation: auth, database + RLS, dashboard, profile, CV upload, LinkedIn post scoring | **Done** |
 | 2 | Job discovery: Jooble, Adzuna, Greenhouse, Lever, RSS, career pages | **Done** (live API checks: see below) |
 | 3 | Scheduled monitoring (GitHub Actions, every 30 min) | **Done** (goes live once deployed and the secrets are set) |
-| 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Partly done |
-| 5 | Recruiter discovery: contacts stated in adverts, recruitment addresses on employers' own careers pages, each with its source | Done |
-| 6 | Application writer: cover letter, email, LinkedIn message, CV choice; edit, regenerate, save | Done |
-| 7 | Gmail drafts (gmail.compose only) | Not started |
-| 8 | Tracking and notifications | Not started |
-| 9 | Production readiness | Not started |
+| 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Done (filters, 70% focus, autopilot search titles) |
+| 5 | Recruiter discovery: contacts stated in adverts, recruitment addresses on employers' own careers pages, each with its source | **Done** |
+| 6 | Application writer: cover letter, email, LinkedIn message, CV choice; edit, regenerate, save | **Done** |
+| 7 | Gmail drafts (gmail.compose only, never sends) | **Done** (needs the Google client in the host env) |
+| 8 | Tracking and notifications | **Done** (in-app alerts; email alerts deliberately off) |
+| 9 | Production readiness: tests, failure handling, RLS, mobile, docs | **Done** |
 
 The in-app **Settings** and **Job Sources** pages show which integrations are working, which have keys set, and which are still to be built.
 
@@ -52,7 +52,20 @@ The in-app **Settings** and **Job Sources** pages show which integrations are wo
   - Jooble and Adzuna searches per run are sized so a full day of runs stays inside their daily limits.
   - New jobs at or above your minimum score become in-app notifications, listed in the Monitoring Centre.
   - The endpoint's response and the workflow log contain counts only, never job or personal details.
-- **Dashboard** statistics are computed from your own records only. Monitoring, Gmail and later-phase cards show honest "not set up yet" states.
+- **Dashboard** statistics are computed from your own records only, with a "Needs your attention" list of unread alerts.
+- **Gmail drafts** (Gmail Integration page and the writer):
+  - "Connect Gmail" runs Google's OAuth web flow asking only for `https://www.googleapis.com/auth/gmail.compose`, with `access_type=offline`. The state value is random, kept in a 10-minute httpOnly cookie and signed with the user id, so a forged or replayed callback is refused. If the drafts permission is unticked on Google's screen, nothing is stored.
+  - Tokens are encrypted with AES-256-GCM before they are stored (`gmail_connections`, own-row RLS). The key is `TOKEN_ENCRYPTION_KEY`, or derived from `NEON_AUTH_COOKIE_SECRET`. Tokens are never logged or shown. Expired access tokens are refreshed; a revoked or expired grant (`invalid_grant`) marks the connection "needs reconnecting".
+  - "Create Gmail draft" saves your edits, builds an RFC 822 message (UTF-8 body, encoded subject, the selected CV attached as base64) and uploads it with `users.drafts.create` (`uploadType=media`, `message/rfc822`). The draft id is saved against the application and the application moves to "Awaiting approval".
+  - One live draft per application (a database unique index covers pending and created drafts). A second click explains that a draft exists; "I deleted it, create a new one" replaces it.
+  - The app has no send code at all. You open Gmail, check the draft and press Send.
+  - Without Gmail, every application still has Copy and Download buttons.
+- **Application tracker** (My Applications):
+  - Board (Considering, Preparing, Applied, Interview / assessment, Offer, Closed) and list views, with status, search and "follow-up due" filters.
+  - Each application page has the status, notes, follow-up date, outcome, recruiter contact, and a record of the applied date, CV version, cover letter and Gmail draft.
+  - **Applied** is only set when you tick "I confirm I submitted this application myself" and give the date (not in the future). Creating a draft never marks a job Applied.
+  - History is written by database triggers (`application_events`): created, status changes, follow-up dates, notes, outcome and Gmail drafts.
+- **Alerts** (bell at the top, Notifications page, Overview). Each alert has a dedupe key, so it appears once: new matches at or above your minimum (the title names the country when it is one of your preferred countries), closing dates within 3 days for good matches you haven't applied to, a newly found recruiter contact on a good match, a failed source (once per source per day), a failed scheduled run, a Gmail draft created, and a follow-up date reached. Email alerts are off on purpose: they would need a separate sending service, and the app never sends from your Gmail.
 
 ## Setup
 
@@ -84,6 +97,17 @@ How the data stays private: the app connects as the database owner, but for each
 npm run dev               # http://localhost:3000
 ```
 
+### Gmail (Google Cloud OAuth)
+
+1. In [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one) and enable the **Gmail API** (APIs & Services > Library).
+2. Google Auth platform > **Branding**: app name, your email as support and developer contact. **Audience**: User type **External**, keep it in **Testing**, and add your Gmail address under **Test users**.
+3. **Data Access** > Add or remove scopes: add `https://www.googleapis.com/auth/gmail.compose`.
+4. **Clients** > Create client > **Web application**. Authorised redirect URI: `https://<your-site>/api/gmail/callback` (for this deployment `https://hse-career-hunter.vercel.app/api/gmail/callback`; for local use also `http://localhost:3000/api/gmail/callback`).
+5. Put the client id and secret in the host's environment as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (never in the repo or chat) and redeploy. `GOOGLE_REDIRECT_URI` is optional; it defaults to the site's own `/api/gmail/callback`.
+6. In the app: Gmail Integration > Connect Gmail. Google shows "Google hasn't verified this app" for apps in Testing: choose Continue, and tick the drafts permission.
+
+While the Google app is in **Testing**, Google expires the refresh token after 7 days, so the Gmail page asks you to connect again about once a week. Publishing the app removes that limit, but `gmail.compose` is a restricted scope that needs Google's verification for public apps; for a personal app, reconnecting weekly is the simpler route.
+
 ## Turning on scheduled monitoring
 
 1. On the server (e.g. Vercel project settings): set `CRON_SECRET` to 32+ random characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) next to the database settings.
@@ -95,7 +119,7 @@ Notes: GitHub can start scheduled runs late or skip them when it is busy; the Mo
 ## Tests
 
 ```bash
-npm test                  # unit tests: parser, matching engine, email, CV parsing, URL canonicalisation, job sources
+npm test                  # unit tests: parser, matching, email, CV, sources, writer, Gmail MIME/crypto/OAuth, tracking rules
 npm run typecheck
 npm run lint
 npm run build
@@ -104,6 +128,19 @@ TEST_DATABASE_URL=<printed by test:db> npx vitest run tests/db.integration.test.
 ```
 
 `test:db` builds a throwaway database the way Neon is set up: a non-superuser owner runs `scripts/migrate.mjs`, with a small stand-in for Neon Auth's `neon_auth."user"` table. It then checks that one user can never read, insert into or attach to another user's rows. The integration test runs the app's own query layer against that database.
+
+Coverage by area (Phase 9):
+
+| Area | Where it is tested |
+|---|---|
+| Integrations | Provider unit tests with live-shaped payloads; end-to-end runs against local stand-ins for Jooble, Adzuna, Greenhouse, Lever, Workable, RSS, career pages, Neon Auth, S3 storage and Google OAuth/Gmail |
+| API failures | A failing source doesn't stop the others; quota caps; Google `invalid_grant`, cancelled consent, unticked scope, forged state, unreachable Gmail |
+| Database security | `npm run test:db`: every table's RLS, including Gmail tokens and application history; the integration test of the query layer |
+| Mobile layout | Every page at 390 px wide, checked for sideways scrolling |
+| OAuth and draft attachment | The MIME message is decoded and checked (recipient, subject, PDF attachment, portfolio link) and no send endpoint is ever called |
+| Scheduled workflow | Cron secret, idempotent 30-minute slots, overlapping runs, stale runs |
+| Duplicate detection | Job de-duplication order, pasted-post fingerprints, one Gmail draft per application, alerts once per dedupe key |
+| Empty states | A fresh account on every page |
 
 Job source providers are tested against a stubbed `fetch` with payloads shaped like the documented and live responses. To run the app end to end against a local mock of every source, set `ALLOW_SOURCE_BASE_URL_OVERRIDE=true` together with `GREENHOUSE_BASE_URL`, `LEVER_BASE_URL`, `JOOBLE_BASE_URL` and `ADZUNA_BASE_URL`. This also allows `http://` and local addresses, so **never set it in production**.
 
@@ -124,6 +161,10 @@ src/proxy.ts               session refresh and signed-out redirect
 src/lib/db/                query builder over node-postgres; per-user transactions with RLS
 src/lib/auth/              Neon Auth setup
 src/lib/storage.ts         private CV files on Neon Storage (S3-compatible)
+src/lib/gmail/             OAuth, token encryption, MIME builder, Gmail drafts client
+src/app/api/gmail/         connect and callback routes
+src/lib/tracking/          application statuses and rules (Applied needs confirmation)
+src/lib/notifications/     alerts with dedupe keys, deadline and follow-up reminders
 db/migrations/             roles, schema and RLS policies (applied by scripts/migrate.mjs)
 db/tests/                  RLS test (plain PostgreSQL)
 ```
@@ -135,7 +176,9 @@ db/tests/                  RLS test (plain PostgreSQL)
 - Job descriptions and posts are rendered as plain text; links in them are not followed and instructions in them are ignored.
 - CV files live in a private bucket under `<user_id>/`. Only the server reads and writes them, after checking the session; downloads use 60-second signed links.
 - Source requests have timeouts, bounded retries (429/5xx), a response size cap and no logging of URLs, because some APIs carry keys in the URL. Addresses you type in (feeds, career pages) must be public `https://` URLs; private and local addresses are refused.
-- Drafts only: `user_preferences.automation_mode` can only be `draft_only`.
+- Drafts only: `user_preferences.automation_mode` can only be `draft_only`, and the Gmail client has no send call.
+- Gmail tokens are AES-256-GCM encrypted at rest, never logged, and revoked at Google on disconnect. OAuth state is signed and bound to the signed-in user.
+- Personal app: only `OWNER_EMAILS` (or the first account) can sign up or use the app; the scheduler skips anyone else.
 
 ## Troubleshooting
 
@@ -144,3 +187,14 @@ db/tests/                  RLS test (plain PostgreSQL)
 - **"Check your inbox" after sign-up**: "Verify email at sign-up" is on in Neon Auth. Click the link, or turn it off for local testing.
 - **CV "couldn't read"**: scanned PDFs have no text layer. Upload a text-based PDF or a .docx.
 - **"No job title found"** on a post: type the job title in the box under the post and analyse again.
+- **"This is a private app"**: you signed in with an address that isn't in `OWNER_EMAILS`. Sign out and use the owner's address, or add it to `OWNER_EMAILS` on the host and redeploy.
+- **Gmail: "not set up on the server"**: `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` is missing on the host, or the site wasn't redeployed after adding them.
+- **Google error "redirect_uri_mismatch"**: the redirect URI in the Google client must match exactly, including `https://` and `/api/gmail/callback`, with no trailing slash.
+- **Google error "access_denied" / "has not completed the Google verification process"**: your Gmail address isn't a Test user under Google Auth platform > Audience.
+- **Gmail "needs reconnecting"**: Testing-mode access ends after 7 days, or access was removed at myaccount.google.com/permissions. Press Connect Gmail again.
+- **Gmail HTTP 403**: the Gmail API isn't enabled in the Google Cloud project, or the drafts permission wasn't ticked.
+- **"A Gmail draft already exists"**: open Gmail drafts. If you deleted it there, use "I deleted it, create a new one".
+- **No jobs from Jooble for the Gulf or Pakistan**: Jooble keys only search their own country site. Get keys from ae.jooble.org, sa.jooble.org, qa.jooble.org or pk.jooble.org and set `JOOBLE_API_KEYS="ae=KEY,sa=KEY"`.
+- **"Job search problem" alerts**: open the Monitoring Centre for the source's error. A daily-cap message clears at midnight UTC; a 404 means the board or account name changed.
+- **Scheduled runs stopped**: GitHub pauses scheduled workflows after 60 days without repository activity; re-enable "Job monitoring" in the Actions tab. Check that `APP_URL` and `CRON_SECRET` repo secrets match the host.
+- **Build fails at `db:migrate`**: the host's `DATABASE_URL` is wrong or the database is unreachable; the build log shows which migration failed. Migrations are additive and safe to re-run.

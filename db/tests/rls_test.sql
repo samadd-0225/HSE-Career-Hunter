@@ -171,4 +171,67 @@ do $$ begin
   exception when unique_violation then null;
   end;
 end $$;
+
+-- Phase 7: Gmail connections are private to their owner.
+set role app_user;
+select set_config('app.user_id','11111111-1111-1111-1111-111111111111', false);
+insert into public.gmail_connections (user_id, refresh_token_enc, scope) values ('11111111-1111-1111-1111-111111111111','v1.a.b.c','https://www.googleapis.com/auth/gmail.compose');
+do $$ begin
+  begin
+    insert into public.gmail_connections (user_id, refresh_token_enc, scope) values ('22222222-2222-2222-2222-222222222222','v1.x.y.z','x');
+    raise exception 'A must not store a Gmail connection for B';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('app.user_id','22222222-2222-2222-2222-222222222222', false);
+do $$ begin
+  assert (select count(*) from public.gmail_connections) = 0, 'B must not see A''s Gmail tokens';
+  update public.gmail_connections set refresh_token_enc = 'stolen';
+  delete from public.gmail_connections;
+end $$;
+reset role;
+do $$ begin
+  assert (select refresh_token_enc from public.gmail_connections) = 'v1.a.b.c', 'B could not change A''s tokens';
+end $$;
+
+-- Phase 7/8: one live draft per application; history written by triggers and private.
+set role app_user;
+select set_config('app.user_id','11111111-1111-1111-1111-111111111111', false);
+insert into public.applications (user_id, job_id, status) select user_id, id, 'shortlisted' from public.jobs where user_id='11111111-1111-1111-1111-111111111111' limit 1;
+update public.applications set status = 'draft_prepared', follow_up_at = '2026-12-20T09:00:00Z', notes = 'n' where user_id='11111111-1111-1111-1111-111111111111';
+insert into public.email_drafts (user_id, application_id, draft_status) select user_id, id, 'pending' from public.applications where user_id='11111111-1111-1111-1111-111111111111';
+do $$ begin
+  begin
+    insert into public.email_drafts (user_id, application_id, draft_status) select user_id, id, 'pending' from public.applications where user_id='11111111-1111-1111-1111-111111111111';
+    raise exception 'a second live draft must be refused';
+  exception when unique_violation then null;
+  end;
+end $$;
+update public.email_drafts set draft_status = 'created', gmail_draft_id = 'r1', recipient = 'hr@example.test';
+do $$ begin
+  assert (select count(*) from public.application_events where event_type = 'created') = 1, 'created event';
+  assert (select count(*) from public.application_events where event_type = 'status_changed' and from_status = 'shortlisted' and to_status = 'draft_prepared') = 1, 'status event';
+  assert (select count(*) from public.application_events where event_type = 'follow_up_set') = 1, 'follow-up event';
+  assert (select count(*) from public.application_events where event_type = 'notes_updated') = 1, 'notes event';
+  assert (select count(*) from public.application_events where event_type = 'gmail_draft_created') = 1, 'draft event';
+  begin
+    update public.applications set status = 'applied';
+    raise exception 'Applied without a date must be refused';
+  exception when check_violation then null;
+  end;
+end $$;
+select set_config('app.user_id','22222222-2222-2222-2222-222222222222', false);
+do $$ begin
+  assert (select count(*) from public.application_events) = 0, 'B must not see A''s history';
+  begin
+    insert into public.application_events (user_id, application_id, event_type)
+      select '22222222-2222-2222-2222-222222222222', id, 'notes_updated' from public.applications limit 1;
+    -- B can't see A's applications, so nothing is inserted at all
+    assert (select count(*) from public.application_events) = 0, 'no event for A''s application';
+  end;
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from public.application_events) = 5, 'exactly five events for A';
+end $$;
 select 'ALL RLS TESTS PASSED' as result;

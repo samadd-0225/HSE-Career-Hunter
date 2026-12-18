@@ -159,7 +159,7 @@ export default async function OverviewPage() {
         <Stat label="CV versions" value={docCount ?? 0} icon={Mail} tone="yellow" />
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl">Best opportunities</h2>

@@ -56,7 +56,7 @@ export default async function ApplicationPage({ params }: PageProps<"/applicatio
           </div>
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px] [&>*]:min-w-0">
         <div className="space-y-6">
           <section className="glass space-y-3 p-6">
             <h2 className="text-lg">Notes, follow-up and outcome</h2>

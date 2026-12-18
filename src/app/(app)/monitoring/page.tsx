@@ -28,7 +28,7 @@ export default async function MonitoringPage() {
   const prefs = await getPreferences();
   const [{ data: runs, error }, { data: notes }] = await Promise.all([
     db.from("monitoring_runs").select("*").order("started_at", { ascending: false }).limit(50),
-    db.from("notifications").select("id, title, message, related_job_id, created_at, read_at").eq("notification_type", "new_match").order("created_at", { ascending: false }).limit(20),
+    db.from("notifications").select("id, title, message, related_job_id, created_at, read_at").in("notification_type", ["new_match", "new_match_target_country"]).order("created_at", { ascending: false }).limit(20),
   ]);
   if (error) throw new Error(error.message);
   const all = runs ?? [];
