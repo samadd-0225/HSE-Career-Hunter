@@ -1,0 +1,289 @@
+/**
+ * Runs enabled sources, normalises and de-duplicates their jobs, scores new
+ * ones with the matching engine and saves everything to Supabase, with a
+ * monitoring_runs record. Each source runs inside its own try/catch, so one
+ * failing source never stops the others.
+ */
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { canonicaliseUrl } from "@/lib/jobs/fingerprint";
+import { scoreJob, type MatchResult } from "@/lib/matching/engine";
+import type { CandidateForMatching } from "@/lib/matching/engine";
+import { ADZUNA_DAILY_LIMIT } from "./providers/adzuna";
+import { JOOBLE_DAILY_LIMIT } from "./providers/jooble";
+import { DuplicateIndex, jobFingerprint, type ExistingJobKey, type ProvenanceEntry } from "./dedupe";
+import { parseStoredConfig, providerFor, type SourceConfig, type StoredSource } from "./registry";
+import { countryNameFromCode } from "./text";
+import { ProviderError, type NormalisedJob, type SearchOptions, type SearchQuery } from "./types";
+import type { ProviderContext } from "./common";
+
+export interface KeywordSet {
+  keywords: string[];
+  countries: string[];
+  excluded_keywords: string[];
+}
+
+export interface SourceRunResult {
+  source_id: string;
+  name: string;
+  status: "ok" | "failed" | "skipped";
+  found: number;
+  new_jobs: number;
+  duplicates: number;
+  requests: number;
+  error: string | null;
+  notes: string[];
+}
+
+export interface RunSummary {
+  runId: string | null;
+  status: "succeeded" | "partial" | "failed" | "skipped";
+  found: number;
+  newJobs: number;
+  duplicates: number;
+  newAboveMinimum: number;
+  sources: SourceRunResult[];
+  message: string;
+}
+
+/** Requests per API source per run; rotation spreads the keyword list across runs. */
+const API_QUERIES_PER_RUN = Number(process.env.SOURCE_API_QUERIES_PER_RUN ?? 4);
+
+const LIMITS: Record<string, number> = { jooble: JOOBLE_DAILY_LIMIT, adzuna: ADZUNA_DAILY_LIMIT };
+
+export function quotaContext(supabase: SupabaseClient): ProviderContext {
+  return {
+    reserve: async (bucket) => {
+      const limit = LIMITS[bucket.split(":")[0]] ?? 100;
+      const { data, error } = await supabase.rpc("reserve_provider_request", { p_bucket: bucket, p_limit: limit });
+      if (error) throw new ProviderError("http", `Could not record API usage: ${error.message}`);
+      return data === true;
+    },
+  };
+}
+
+function optionsFor(config: SourceConfig): SearchOptions {
+  if (config.provider === "jooble") return { maxPages: 1, resultsPerPage: 20 };
+  if (config.provider === "adzuna") return { maxPages: 2, resultsPerPage: 50 };
+  return { maxPages: 1, resultsPerPage: 100 };
+}
+
+/** Turns the keyword library into queries for one source. */
+export function queriesFor(config: SourceConfig, sets: KeywordSet[], rotation: number): { queries: SearchQuery[]; skipped: number } {
+  const sourceCountry =
+    config.provider === "jooble" ? countryNameFromCode(config.region) : config.provider === "adzuna" ? countryNameFromCode(config.country) ?? config.country : null;
+  const relevant = sets.filter((s) => !sourceCountry || s.countries.length === 0 || s.countries.some((c) => c.toLowerCase() === sourceCountry.toLowerCase()));
+  const all: SearchQuery[] = [];
+  const seen = new Set<string>();
+  for (const s of relevant) {
+    for (const k of s.keywords) {
+      const keyword = k.trim();
+      if (!keyword || seen.has(keyword.toLowerCase())) continue;
+      seen.add(keyword.toLowerCase());
+      all.push({ keyword, excluded: s.excluded_keywords, country: sourceCountry });
+    }
+  }
+  if (config.provider !== "jooble" && config.provider !== "adzuna") return { queries: all, skipped: 0 };
+  if (all.length <= API_QUERIES_PER_RUN) return { queries: all, skipped: 0 };
+  const start = (rotation * API_QUERIES_PER_RUN) % all.length;
+  const picked = Array.from({ length: API_QUERIES_PER_RUN }, (_, i) => all[(start + i) % all.length]);
+  return { queries: picked, skipped: all.length - picked.length };
+}
+
+function jobRow(userId: string, sourceId: string, job: NormalisedJob, hash: string | null, canonical: string | null, match: MatchResult, now: string) {
+  const req = match.requirements;
+  return {
+    user_id: userId,
+    source_id: sourceId,
+    source_name: job.sourceName,
+    source_kind: job.sourceKind,
+    source_job_id: job.sourceJobId,
+    title: job.title.slice(0, 300),
+    company: job.company,
+    description: job.description,
+    location: job.location,
+    country: job.country,
+    city: job.city,
+    job_url: job.jobUrl,
+    canonical_url: canonical,
+    posted_at: job.postedAt,
+    source_updated_at: job.sourceUpdatedAt,
+    deadline_at: job.deadlineAt,
+    employment_type: job.employmentType,
+    salary_min: job.salaryMin,
+    salary_max: job.salaryMax,
+    salary_currency: job.salaryCurrency,
+    salary_text: job.salaryText,
+    work_arrangement: job.workArrangement,
+    nationality_restrictions: req.restrictions.filter((r) => r.kind === "nationality").map((r) => r.description).join("; ") || null,
+    required_experience_years: req.minExperienceYears,
+    required_education: req.degree?.evidence ?? null,
+    required_certifications: req.certifications.filter((c) => !c.id.startsWith("any:")).map((c) => c.label),
+    required_skills: match.matchedSkills.concat(match.missingSkills).slice(0, 40),
+    raw_data: job.raw,
+    content_hash: hash,
+    sources: [{ source_name: job.sourceName, source_job_id: job.sourceJobId, job_url: job.jobUrl, source_id: sourceId, first_seen_at: now }] satisfies ProvenanceEntry[],
+  };
+}
+
+export function matchRowFor(userId: string, jobId: string, m: MatchResult) {
+  return {
+    user_id: userId,
+    job_id: jobId,
+    score: m.score,
+    classification: m.classification,
+    eligibility_status: m.eligibility,
+    matched_skills: m.matchedSkills,
+    missing_skills: m.missingSkills,
+    mandatory_requirements: m.mandatory,
+    scoring_breakdown: m.breakdown,
+    explanation: m.explanation,
+    suggested_cv_type: m.suggestedCv,
+    recommended_action: m.recommendedAction,
+    scoring_version: m.scoringVersion,
+  };
+}
+
+async function loadIndex(supabase: SupabaseClient): Promise<DuplicateIndex> {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("id, source_name, source_job_id, canonical_url, company, title, location, content_hash, sources")
+    .order("discovered_at", { ascending: false })
+    .limit(10000);
+  if (error) throw new Error(`Could not load saved jobs: ${error.message}`);
+  return new DuplicateIndex((data ?? []) as ExistingJobKey[]);
+}
+
+/** Records that an existing job was seen again, keeping every source it came from. */
+async function touchDuplicate(supabase: SupabaseClient, existing: ExistingJobKey, job: NormalisedJob, sourceId: string, now: string) {
+  const sources = existing.sources ?? [];
+  const known = sources.some((p) => p.source_name === job.sourceName && (p.source_job_id ?? null) === (job.sourceJobId ?? null)) ||
+    (existing.source_name === job.sourceName && existing.source_job_id === job.sourceJobId);
+  const next = known ? sources : [...sources, { source_name: job.sourceName, source_job_id: job.sourceJobId, job_url: job.jobUrl, source_id: sourceId, first_seen_at: now }].slice(-20);
+  existing.sources = next;
+  const { error } = await supabase.from("jobs").update({ last_seen_at: now, sources: next }).eq("id", existing.id);
+  if (error) throw new Error(`Could not update a duplicate job: ${error.message}`);
+}
+
+export interface RunOptions {
+  supabase: SupabaseClient;
+  userId: string;
+  sources: StoredSource[];
+  keywordSets: KeywordSet[];
+  candidate: CandidateForMatching;
+  minimumScore: number;
+  trigger: "manual" | "scheduled";
+}
+
+export async function runSources(opts: RunOptions): Promise<RunSummary> {
+  const { supabase, userId } = opts;
+
+  // Overlap protection: don't start while another run from the last 10 minutes is still going.
+  const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { data: running } = await supabase.from("monitoring_runs").select("id").eq("status", "running").gte("started_at", tenMinAgo).limit(1);
+  if (running?.length) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "Another search is still running. Try again in a minute." };
+
+  const fetchable = opts.sources.filter((s) => s.enabled && s.provider_name !== "linkedin_post" && s.provider_name !== "saved_search");
+  if (fetchable.length === 0) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "No enabled sources to search. Add one on the Job Sources page." };
+
+  const { data: run, error: runErr } = await supabase.from("monitoring_runs").insert({ user_id: userId, trigger: opts.trigger, status: "running" }).select("id").single();
+  if (runErr) throw new Error(`Could not start the run: ${runErr.message}`);
+
+  const { count: runsToday } = await supabase
+    .from("monitoring_runs")
+    .select("id", { count: "exact", head: true })
+    .gte("started_at", new Date(new Date().toISOString().slice(0, 10)).toISOString());
+  const rotation = Math.max(0, (runsToday ?? 1) - 1);
+
+  const ctx = quotaContext(supabase);
+  const index = await loadIndex(supabase);
+  const results: SourceRunResult[] = [];
+  let newAboveMinimum = 0;
+
+  for (const source of fetchable) {
+    const result: SourceRunResult = { source_id: source.id, name: source.display_name, status: "ok", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: null, notes: [] };
+    const now = new Date().toISOString();
+    try {
+      const parsed = parseStoredConfig(source);
+      if (!parsed.ok) throw new ProviderError("invalid_config", parsed.error);
+      const provider = providerFor(parsed.config, ctx);
+      if (!provider) continue;
+      if (!provider.isConfigured()) {
+        result.status = "skipped";
+        result.error = parsed.config.provider === "jooble" || parsed.config.provider === "adzuna" ? "API key not set in the environment." : "Configuration incomplete.";
+        results.push(result);
+        continue;
+      }
+      const { queries, skipped } = queriesFor(parsed.config, opts.keywordSets, rotation);
+      if (queries.length === 0 && (parsed.config.provider === "jooble" || parsed.config.provider === "adzuna")) {
+        result.status = "skipped";
+        result.error = "No keywords for this country. Add keywords on the Job Sources page.";
+        results.push(result);
+        continue;
+      }
+      if (skipped) result.notes.push(`${skipped} more keyword${skipped === 1 ? "" : "s"} will be searched in the next runs (daily limits).`);
+
+      const found = await provider.searchJobs(queries, optionsFor(parsed.config));
+      result.requests = found.requestsMade;
+      result.notes.push(...found.notes);
+      result.found = found.jobs.length;
+
+      for (const job of found.jobs) {
+        const hash = jobFingerprint(job);
+        const dup = index.find(job, hash);
+        if (dup) {
+          await touchDuplicate(supabase, dup.existing, job, source.id, now);
+          result.duplicates++;
+          continue;
+        }
+        const canonical = canonicaliseUrl(job.jobUrl);
+        const match = scoreJob({ title: job.title, description: job.description, company: job.company, country: job.country, workArrangement: job.workArrangement }, opts.candidate);
+        // A genuinely different vacancy can share text with another (same source, different id):
+        // keep it, but without the unique fingerprint/URL so the database accepts it.
+        const row = jobRow(userId, source.id, job, index.hashTaken(hash) ? null : hash, index.urlTaken(canonical) ? null : canonical, match, now);
+        const { data: inserted, error } = await supabase.from("jobs").insert(row).select("id").single();
+        if (error) {
+          if (error.code === "23505") {
+            result.duplicates++;
+            continue;
+          }
+          throw new Error(`Could not save "${job.title}": ${error.message}`);
+        }
+        const { error: mErr } = await supabase.from("job_matches").insert(matchRowFor(userId, inserted.id, match));
+        if (mErr) throw new Error(`Saved "${job.title}" but not its match score: ${mErr.message}`);
+        index.add({ id: inserted.id, source_name: job.sourceName, source_job_id: job.sourceJobId, canonical_url: row.canonical_url, company: job.company, title: job.title, location: job.location, content_hash: row.content_hash, sources: row.sources });
+        result.new_jobs++;
+        if (match.score >= opts.minimumScore) newAboveMinimum++;
+      }
+      await supabase.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5) } }).eq("id", source.id);
+    } catch (e) {
+      result.status = "failed";
+      result.error = e instanceof Error ? e.message : "Unknown error";
+      await supabase.from("job_sources").update({ last_error: result.error.slice(0, 500), last_checked_at: now }).eq("id", source.id);
+    }
+    results.push(result);
+  }
+
+  const failed = results.filter((r) => r.status === "failed").length;
+  const ok = results.filter((r) => r.status === "ok").length;
+  const status: RunSummary["status"] = failed === 0 ? (ok > 0 ? "succeeded" : "skipped") : ok > 0 ? "partial" : "failed";
+  const totals = results.reduce((a, r) => ({ found: a.found + r.found, newJobs: a.newJobs + r.new_jobs, duplicates: a.duplicates + r.duplicates }), { found: 0, newJobs: 0, duplicates: 0 });
+  await supabase
+    .from("monitoring_runs")
+    .update({
+      completed_at: new Date().toISOString(),
+      status,
+      jobs_found: totals.found,
+      new_jobs: totals.newJobs,
+      duplicates: totals.duplicates,
+      errors: results.filter((r) => r.error).map((r) => ({ source: r.name, error: r.error })),
+      source_results: results,
+    })
+    .eq("id", run.id);
+
+  const message =
+    status === "failed"
+      ? "Every source failed. See the errors below."
+      : `${totals.newJobs} new job${totals.newJobs === 1 ? "" : "s"} (${newAboveMinimum} at ${opts.minimumScore}%+), ${totals.duplicates} already known${failed ? `, ${failed} source${failed === 1 ? "" : "s"} failed` : ""}.`;
+  return { runId: run.id, status, ...totals, newAboveMinimum, sources: results, message };
+}

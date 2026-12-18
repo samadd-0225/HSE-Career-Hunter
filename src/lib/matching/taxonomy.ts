@@ -111,7 +111,7 @@ export const COUNTRY_PRIORITY: { country: string; region: string; points: number
   { country: "Bahrain", region: "GCC", points: 9, aliases: ["bahrain"], cities: ["manama", "muharraq", "sitra"] },
   { country: "Kuwait", region: "GCC", points: 9, aliases: ["kuwait"], cities: ["kuwait city", "ahmadi", "jahra"] },
   { country: "Pakistan", region: "South Asia", points: 9, aliases: ["pakistan"], cities: ["karachi", "lahore", "islamabad", "rawalpindi", "jhimpir", "hyderabad", "multan", "faisalabad", "peshawar", "quetta", "thatta", "gharo", "port qasim", "sialkot"] },
-  { country: "United Kingdom", region: "Europe", points: 8, aliases: ["united kingdom", "uk", "england", "scotland", "wales", "great britain"], cities: ["london", "manchester", "birmingham", "glasgow", "edinburgh", "aberdeen", "leeds", "bristol"] },
+  { country: "United Kingdom", region: "Europe", points: 8, aliases: ["united kingdom", "uk", "northern ireland", "england", "scotland", "wales", "great britain"], cities: ["london", "manchester", "birmingham", "glasgow", "edinburgh", "aberdeen", "leeds", "bristol"] },
   { country: "Australia", region: "Oceania", points: 8, aliases: ["australia"], cities: ["sydney", "melbourne", "perth", "brisbane", "adelaide", "darwin"] },
   { country: "New Zealand", region: "Oceania", points: 8, aliases: ["new zealand"], cities: ["auckland", "wellington", "christchurch"] },
   { country: "Ireland", region: "Europe", points: 7, aliases: ["ireland"], cities: ["dublin", "cork"] },

@@ -10,7 +10,7 @@ export function isSupabaseConfigured(): boolean {
   return has("NEXT_PUBLIC_SUPABASE_URL") && has("NEXT_PUBLIC_SUPABASE_ANON_KEY");
 }
 
-export type IntegrationState = "connected" | "configured" | "awaiting_configuration" | "not_built_yet" | "optional_off";
+export type IntegrationState = "connected" | "ready" | "configured" | "awaiting_configuration" | "not_built_yet" | "optional_off";
 
 export interface IntegrationStatus {
   key: string;
@@ -23,6 +23,7 @@ export interface IntegrationStatus {
 
 export function integrationStatuses(): IntegrationStatus[] {
   const supabase = isSupabaseConfigured();
+  const joobleConfigured = has("JOOBLE_API_KEY") || has("JOOBLE_API_KEYS");
   return [
     {
       key: "supabase",
@@ -43,24 +44,36 @@ export function integrationStatuses(): IntegrationStatus[] {
     {
       key: "jooble",
       name: "Jooble API",
-      state: has("JOOBLE_API_KEY") ? "configured" : "awaiting_configuration",
-      detail: has("JOOBLE_API_KEY") ? "Key present. The provider itself is built in Phase 2 and not tested yet." : "Add JOOBLE_API_KEY. Provider is built in Phase 2.",
+      state: joobleConfigured ? "configured" : "awaiting_configuration",
+      detail: joobleConfigured
+        ? "Key present. Add a Jooble source for each country your keys cover. 100 requests a day per key, counted by the app."
+        : "Add JOOBLE_API_KEY (and JOOBLE_API_KEY_REGION) or JOOBLE_API_KEYS=\"ae=KEY,sa=KEY\". Each Jooble country site issues its own key.",
       phase: 2,
-      envVars: ["JOOBLE_API_KEY"],
+      envVars: ["JOOBLE_API_KEY", "JOOBLE_API_KEY_REGION", "JOOBLE_API_KEYS"],
     },
     {
       key: "adzuna",
       name: "Adzuna API",
       state: has("ADZUNA_APP_ID") && has("ADZUNA_APP_KEY") ? "configured" : "awaiting_configuration",
-      detail: has("ADZUNA_APP_ID") && has("ADZUNA_APP_KEY") ? "Keys present. The provider is built in Phase 2 and not tested yet." : "Add ADZUNA_APP_ID and ADZUNA_APP_KEY. Provider is built in Phase 2.",
+      detail: has("ADZUNA_APP_ID") && has("ADZUNA_APP_KEY")
+        ? "Keys present. Adzuna covers the UK, Australia, Europe, the Americas, India, Singapore and South Africa, but not the Gulf or Pakistan."
+        : "Add ADZUNA_APP_ID and ADZUNA_APP_KEY. Adzuna does not cover the Gulf or Pakistan.",
       phase: 2,
-      envVars: ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"],
+      envVars: ["ADZUNA_APP_ID", "ADZUNA_APP_KEY", "ADZUNA_DAILY_LIMIT"],
     },
     {
       key: "ats",
-      name: "Greenhouse, Lever, RSS and career pages",
-      state: "not_built_yet",
-      detail: "No keys needed. Built in Phase 2.",
+      name: "Greenhouse, Lever, RSS/Atom and career pages",
+      state: "ready",
+      detail: "No keys needed. Add a company's board token, Lever site, feed address or career page below. Career pages are read only when they publish structured job data and robots.txt allows it.",
+      phase: 2,
+      envVars: [],
+    },
+    {
+      key: "saved_search",
+      name: "LinkedIn and Indeed saved searches",
+      state: "ready",
+      detail: "Not directly integrated. They are saved as links that you open yourself, because LinkedIn and Indeed don't allow automated collection.",
       phase: 2,
       envVars: [],
     },

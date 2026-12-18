@@ -1,39 +1,142 @@
-import { PageHeader, PhaseNotice } from "@/components/shared/page-header";
+import { PageHeader } from "@/components/shared/page-header";
 import { IntegrationList } from "@/components/shared/integration-list";
-import { requireUser } from "@/lib/data";
+import { AddSourceForm, KeywordActions, KeywordForm, RunSearchPanel, SourceActions } from "@/components/sources/source-tools";
+import { getPreferences, requireUser } from "@/lib/data";
 import { integrationStatuses } from "@/lib/env";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, safeHref } from "@/lib/format";
+import { ADZUNA_COUNTRIES, ADZUNA_DAILY_LIMIT } from "@/lib/sources/providers/adzuna";
+import { JOOBLE_DAILY_LIMIT, joobleRegions } from "@/lib/sources/providers/jooble";
 
 export const metadata = { title: "Job Sources" };
 
+const TYPE_LABEL: Record<string, string> = {
+  api: "API",
+  ats: "Company job board",
+  rss: "Feed",
+  career_page: "Career page",
+  manual: "Pasted posts",
+  saved_search: "Saved link · not directly integrated",
+};
+
 export default async function SourcesPage() {
   const { supabase } = await requireUser();
-  const { data: sources, error } = await supabase.from("job_sources").select("*").order("created_at");
+  const prefs = await getPreferences();
+  const today = new Date().toISOString().slice(0, 10);
+  const [{ data: sources, error }, { data: keywordSets, error: kErr }, { data: usage }] = await Promise.all([
+    supabase.from("job_sources").select("*").order("created_at"),
+    supabase.from("search_queries").select("*").order("created_at"),
+    supabase.from("provider_usage").select("bucket, requests").eq("usage_date", today),
+  ]);
   if (error) throw new Error(error.message);
+  if (kErr) throw new Error(kErr.message);
   const items = integrationStatuses().filter((i) => !["supabase", "gmail", "anthropic", "scheduler"].includes(i.key));
+  const regions = joobleRegions();
+  const usageRows = (usage ?? []).map((u) => ({
+    bucket: u.bucket as string,
+    requests: u.requests as number,
+    limit: String(u.bucket).startsWith("jooble") ? JOOBLE_DAILY_LIMIT : ADZUNA_DAILY_LIMIT,
+  }));
+
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Job sources" title="Where jobs come from" description="Each source works on its own, so one failing source never stops the others. LinkedIn and Indeed are never scraped." />
-      <section className="glass p-5 sm:p-6">
-        <h2 className="mb-2 text-lg">Integrations</h2>
-        <IntegrationList items={items} />
+      <PageHeader
+        eyebrow="Job sources"
+        title="Where jobs come from"
+        description="Each source runs on its own, so one failing source never stops the others. New jobs are scored straight away and only 70%+ matches show in Best Matches. LinkedIn and Indeed are never scraped."
+      />
+
+      <section className="glass space-y-3 p-5 sm:p-6">
+        <h2 className="text-lg">Search now</h2>
+        <p className="text-sm text-muted-foreground">
+          Searches every source that is turned on, using your keywords. Jooble and Adzuna requests count against daily limits, so a few keywords are searched per run and the rest in the next runs.
+        </p>
+        <RunSearchPanel minimumScore={prefs.minimum_match_score} />
+        {usageRows.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            API requests today (UTC): {usageRows.map((u) => `${u.bucket.replace(":", " ").toUpperCase()} ${u.requests}/${u.limit}`).join(" · ")}
+          </p>
+        )}
       </section>
+
       <section className="glass p-5 sm:p-6">
         <h2 className="mb-3 text-lg">Your sources</h2>
         {(sources ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No sources yet. The &quot;LinkedIn post (pasted)&quot; source is created the first time you save a post.</p>
+          <p className="text-sm text-muted-foreground">No sources yet. Add a company job board, a feed or an API source below.</p>
         ) : (
           <ul className="divide-y divide-border text-sm">
-            {(sources ?? []).map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <span className="font-bold text-navy-deep">{s.display_name}</span>
-                <span className="text-muted-foreground">{s.source_type} · {s.enabled ? "enabled" : "disabled"} · last success {formatDateTime(s.last_success_at)}{s.last_error ? ` · error: ${s.last_error}` : ""}</span>
+            {(sources ?? []).map((s) => {
+              const cfg = (s.configuration ?? {}) as Record<string, unknown>;
+              const link = typeof cfg.url === "string" ? safeHref(cfg.url) : null;
+              const isLink = s.provider_name === "saved_search";
+              return (
+                <li key={s.id} className="flex flex-col gap-2 py-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-navy-deep">{s.display_name}</span>
+                      <span className={isLink ? "pill-yellow" : "pill-grey"}>{TYPE_LABEL[s.source_type] ?? s.source_type}</span>
+                      {!s.enabled && <span className="pill-grey">Paused</span>}
+                    </p>
+                    {s.provider_name !== "linkedin_post" && !isLink && (
+                      <p className="text-muted-foreground">
+                        Last success {formatDateTime(s.last_success_at)}
+                        {s.last_checked_at ? ` · last checked ${formatDateTime(s.last_checked_at)}` : ""}
+                      </p>
+                    )}
+                    {isLink && link && <p className="truncate text-muted-foreground">{link}</p>}
+                    {s.last_error && <p className="text-red-700">Last error: {s.last_error}</p>}
+                  </div>
+                  {s.provider_name !== "linkedin_post" && <SourceActions id={s.id} enabled={s.enabled} link={link} isLink={isLink} />}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="glass p-5 sm:p-6">
+        <h2 className="mb-3 text-lg">Add a source</h2>
+        <AddSourceForm joobleRegions={regions} adzunaCountries={ADZUNA_COUNTRIES} />
+      </section>
+
+      <section className="glass space-y-4 p-5 sm:p-6">
+        <div>
+          <h2 className="text-lg">Keywords</h2>
+          <p className="text-sm text-muted-foreground">
+            Jooble and Adzuna search these titles. Company boards, feeds and career pages return every vacancy, and the app keeps the ones that match a keyword or have an HSE title.
+          </p>
+        </div>
+        {(keywordSets ?? []).length > 0 && (
+          <ul className="divide-y divide-border rounded-xl border border-border bg-white/70 text-sm">
+            {(keywordSets ?? []).map((k) => (
+              <li key={k.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="font-bold text-navy-deep">
+                    {k.name || "Keywords"} {!k.enabled && <span className="pill-grey ml-1">Paused</span>}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(k.keywords as string[]).map((w) => (
+                      <span key={w} className="pill-cyan">
+                        {w}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {(k.countries as string[]).length ? `Countries: ${(k.countries as string[]).join(", ")}` : "All countries"}
+                    {(k.excluded_keywords as string[]).length ? ` · Excludes: ${(k.excluded_keywords as string[]).join(", ")}` : ""}
+                  </p>
+                </div>
+                <KeywordActions id={k.id} enabled={k.enabled} />
               </li>
             ))}
           </ul>
         )}
+        <KeywordForm countries={prefs.preferred_countries} />
       </section>
-      <PhaseNotice phase={2}>Jooble, Adzuna, Greenhouse boards, Lever, RSS/Atom feeds, company career pages and saved LinkedIn/Indeed search links are added in Phase 2, each checked against its current documentation first.</PhaseNotice>
+
+      <section className="glass p-5 sm:p-6">
+        <h2 className="mb-2 text-lg">Integrations</h2>
+        <IntegrationList items={items} />
+      </section>
     </div>
   );
 }

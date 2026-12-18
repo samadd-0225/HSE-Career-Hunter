@@ -2,6 +2,7 @@ import type { IntegrationStatus } from "@/lib/env";
 
 const STATE_LABEL: Record<IntegrationStatus["state"], [string, string]> = {
   connected: ["Working", "pill-teal"],
+  ready: ["Ready, no key needed", "pill-teal"],
   configured: ["Key set, not yet tested", "pill-cyan"],
   awaiting_configuration: ["Awaiting configuration", "pill-yellow !px-2.5 !py-0.5 !text-[11px]"],
   not_built_yet: ["Not built yet", "pill-grey"],

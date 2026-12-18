@@ -1,0 +1,101 @@
+/**
+ * Source configuration (what is stored in job_sources.configuration) and
+ * the mapping from a stored source to a provider instance.
+ * Configuration never holds keys; keys live in environment variables.
+ */
+import { z } from "zod";
+import { AdzunaProvider, ADZUNA_COUNTRIES } from "./providers/adzuna";
+import { CareerPageProvider } from "./providers/career-page";
+import { BOARD_TOKEN_RE, GreenhouseProvider } from "./providers/greenhouse";
+import { JoobleProvider } from "./providers/jooble";
+import { LEVER_SITE_RE, LeverProvider } from "./providers/lever";
+import { RssProvider } from "./providers/rss";
+import { validatePublicUrl } from "./http";
+import type { ProviderContext } from "./common";
+import type { JobSourceProvider } from "./types";
+
+const company = z.string().trim().max(120).optional().transform((v) => v || undefined);
+const publicUrl = z
+  .string()
+  .trim()
+  .max(1000)
+  .superRefine((v, ctx) => {
+    const r = validatePublicUrl(v);
+    if (!r.ok) ctx.addIssue({ code: "custom", message: r.error });
+  });
+
+export const sourceConfigSchema = z.discriminatedUnion("provider", [
+  z.object({ provider: z.literal("jooble"), region: z.string().trim().toLowerCase().regex(/^[a-z]{2}$/, "Use a two-letter country code such as ae.") }),
+  z.object({ provider: z.literal("adzuna"), country: z.string().trim().toLowerCase().refine((c) => c in ADZUNA_COUNTRIES, "Adzuna does not cover that country.") }),
+  z.object({ provider: z.literal("greenhouse"), board_token: z.string().trim().regex(BOARD_TOKEN_RE, "Board tokens are letters, numbers, - and _ (from boards.greenhouse.io/<token>)."), company }),
+  z.object({ provider: z.literal("lever"), site: z.string().trim().regex(LEVER_SITE_RE, "Use the site name from jobs.lever.co/<site>."), region: z.enum(["global", "eu"]).default("global"), company }),
+  z.object({ provider: z.literal("rss"), url: publicUrl, label: z.string().trim().max(120).optional() }),
+  z.object({ provider: z.literal("career_page"), url: publicUrl, company }),
+  z.object({ provider: z.literal("saved_search"), url: publicUrl, site: z.enum(["linkedin", "indeed", "other"]), label: z.string().trim().max(120).optional() }),
+]);
+
+export type SourceConfig = z.infer<typeof sourceConfigSchema>;
+
+export const SOURCE_TYPE_FOR: Record<SourceConfig["provider"], string> = {
+  jooble: "api",
+  adzuna: "api",
+  greenhouse: "ats",
+  lever: "ats",
+  rss: "rss",
+  career_page: "career_page",
+  saved_search: "saved_search",
+};
+
+export function displayNameFor(c: SourceConfig): string {
+  switch (c.provider) {
+    case "jooble":
+      return `Jooble (${c.region.toUpperCase()})`;
+    case "adzuna":
+      return `Adzuna (${c.country.toUpperCase()})`;
+    case "greenhouse":
+      return `Greenhouse: ${c.company ?? c.board_token}`;
+    case "lever":
+      return `Lever: ${c.company ?? c.site}${c.region === "eu" ? " (EU)" : ""}`;
+    case "rss":
+      return `Feed: ${c.label || new URL(c.url).hostname}`.slice(0, 120);
+    case "career_page":
+      return `Career page: ${c.company ?? new URL(c.url).hostname}`.slice(0, 120);
+    case "saved_search":
+      return `${c.site === "linkedin" ? "LinkedIn" : c.site === "indeed" ? "Indeed" : "Saved"} search: ${c.label || new URL(c.url).hostname}`.slice(0, 120);
+  }
+}
+
+export interface StoredSource {
+  id: string;
+  provider_name: string;
+  display_name: string;
+  source_type: string;
+  enabled: boolean;
+  configuration: Record<string, unknown>;
+}
+
+/** Reads a stored source's configuration. Returns null for sources that are not fetched (pasted posts, saved searches). */
+export function parseStoredConfig(s: StoredSource): { ok: true; config: SourceConfig } | { ok: false; error: string } {
+  const parsed = sourceConfigSchema.safeParse({ ...s.configuration, provider: s.provider_name });
+  return parsed.success ? { ok: true, config: parsed.data } : { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid configuration." };
+}
+
+/** Builds the provider for a source, or null when the source is a link only. */
+export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSourceProvider | null {
+  switch (config.provider) {
+    case "jooble":
+      return new JoobleProvider(config.region, ctx);
+    case "adzuna":
+      return new AdzunaProvider(config.country, ctx);
+    case "greenhouse":
+      return new GreenhouseProvider(config.board_token, config.company ?? null);
+    case "lever":
+      return new LeverProvider(config.site, config.region, config.company ?? null);
+    case "rss":
+      return new RssProvider(config.url, config.label ?? null);
+    case "career_page":
+      return new CareerPageProvider(config.url, config.company ?? null);
+    case "saved_search":
+      return null;
+  }
+}

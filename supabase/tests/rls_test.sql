@@ -100,4 +100,41 @@ do $$ begin
   end;
 end $$;
 reset role;
+
+-- Phase 2: daily request accounting is atomic, capped and per user
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111', false);
+do $$ begin
+  assert public.reserve_provider_request('jooble:ae', 2) = true, 'first request allowed';
+  assert public.reserve_provider_request('jooble:ae', 2) = true, 'second request allowed';
+  assert public.reserve_provider_request('jooble:ae', 2) = false, 'third request refused at limit 2';
+  assert (select requests from public.provider_usage where bucket = 'jooble:ae') = 2, 'refused request not counted';
+end $$;
+select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222', false);
+do $$ begin
+  assert (select count(*) from public.provider_usage) = 0, 'B must not see A usage';
+  assert public.reserve_provider_request('jooble:ae', 2) = true, 'B has its own counter';
+end $$;
+select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111', false);
+insert into public.jobs (user_id, source_name, source_kind, title, job_url, sources)
+  values ('11111111-1111-1111-1111-111111111111','Greenhouse','ats','HSE Manager','https://example.test/1',
+          '[{"source_name":"Greenhouse","source_job_id":"acme:1"}]');
+do $$ begin
+  begin
+    insert into public.jobs (user_id, source_name, source_kind, title, job_url, sources)
+      values ('11111111-1111-1111-1111-111111111111','Greenhouse','ats','Bad','https://example.test/2','{}');
+    raise exception 'non-array provenance should be rejected';
+  exception when check_violation then null;
+  end;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+  begin
+    perform public.reserve_provider_request('jooble:ae', 100);
+    raise exception 'anon must not reserve requests';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
 select 'ALL RLS TESTS PASSED' as result;

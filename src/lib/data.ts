@@ -59,6 +59,7 @@ export const getPreferences = cache(async (): Promise<Preferences> => {
 
 export interface JobRow {
   id: string;
+  sources?: { source_name: string; job_url: string | null; source_job_id?: string | null }[] | null;
   title: string;
   company: string | null;
   description: string | null;
