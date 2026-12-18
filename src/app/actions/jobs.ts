@@ -8,6 +8,7 @@ import { scoreJob, type MatchResult } from "@/lib/matching/engine";
 import { toCandidate } from "@/lib/profile";
 import { contentFingerprint } from "@/lib/jobs/fingerprint";
 import { buildApplicationEmail, type EmailDraft } from "@/lib/application/email";
+import { matchRowFor } from "@/lib/sources/ingest";
 import type { ActionResult } from "./profile";
 
 const LINKEDIN_SOURCE = { provider_name: "linkedin_post", display_name: "LinkedIn post (pasted)", source_type: "manual" } as const;
@@ -182,24 +183,6 @@ export async function saveLinkedInJob(input: z.input<typeof saveSchema>): Promis
     ok: true,
     jobId: job.id,
     message: below ? `Saved. It scored ${match.score}%, below your ${prefs.minimum_match_score}% line, so it's hidden from Best Matches.` : `Saved with a ${match.score}% match.`,
-  };
-}
-
-function matchRowFor(userId: string, jobId: string, m: MatchResult) {
-  return {
-    user_id: userId,
-    job_id: jobId,
-    score: m.score,
-    classification: m.classification,
-    eligibility_status: m.eligibility,
-    matched_skills: m.matchedSkills,
-    missing_skills: m.missingSkills,
-    mandatory_requirements: m.mandatory,
-    scoring_breakdown: m.breakdown,
-    explanation: m.explanation,
-    suggested_cv_type: m.suggestedCv,
-    recommended_action: m.recommendedAction,
-    scoring_version: m.scoringVersion,
   };
 }
 

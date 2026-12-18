@@ -60,9 +60,22 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             <span>Added {formatDate(job.discovered_at)}</span>
           </p>
           {match?.recommended_action && <p className="font-semibold text-navy-deep">{match.recommended_action}</p>}
+          {Array.isArray(job.sources) && job.sources.length > 1 && (
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              Also found on:
+              {(job.sources as { source_name: string; job_url: string | null }[]).slice(1).map((s, i) => {
+                const u = safeHref(s.job_url);
+                return u ? (
+                  <a key={i} href={u} target="_blank" rel="noopener noreferrer nofollow" className="pill-grey hover:underline">{s.source_name}</a>
+                ) : (
+                  <span key={i} className="pill-grey">{s.source_name}</span>
+                );
+              })}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2 md:flex-col">
-          {href && <Button asChild variant="outline"><a href={href} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink />Open original post</a></Button>}
+          {href && <Button asChild variant="outline"><a href={href} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink />{job.source_kind === "manual_post" ? "Open original post" : "Open job advert"}</a></Button>}
           <RescoreButton jobId={job.id} label="Re-analyse" size="default" />
         </div>
       </section>

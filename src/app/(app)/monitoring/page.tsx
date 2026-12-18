@@ -25,18 +25,18 @@ export default async function MonitoringPage() {
         ))}
       </div>
       {(runs ?? []).length === 0 ? (
-        <EmptyState icon={<Activity />} title="No monitoring runs yet">The GitHub Actions workflow and protected collection endpoint are built in Phase 3. Each run will be listed here with its sources, new jobs, duplicates and errors.</EmptyState>
+        <EmptyState icon={<Activity />} title="No monitoring runs yet">Use Run search now on Job Sources to run one. Scheduled runs arrive in Phase 3. Each run is listed here with its sources, new jobs, duplicates and errors.</EmptyState>
       ) : (
         <div className="glass overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead className="border-b border-border text-left text-xs uppercase text-muted-foreground"><tr><th className="p-3">Started</th><th className="p-3">Finished</th><th className="p-3">Status</th><th className="p-3">Found</th><th className="p-3">New</th><th className="p-3">Duplicates</th></tr></thead>
+          <table className="w-full min-w-[900px] text-sm">
+            <thead className="border-b border-border text-left text-xs uppercase text-muted-foreground"><tr><th className="p-3">Started</th><th className="p-3">Finished</th><th className="p-3">Status</th><th className="p-3">Found</th><th className="p-3">New</th><th className="p-3">Duplicates</th><th className="p-3">Trigger</th><th className="p-3">Sources</th></tr></thead>
             <tbody>{(runs ?? []).map((r) => (
-              <tr key={r.id} className="border-b border-border last:border-0"><td className="p-3">{formatDateTime(r.started_at)}</td><td className="p-3">{formatDateTime(r.completed_at)}</td><td className="p-3">{r.status}</td><td className="p-3">{r.jobs_found}</td><td className="p-3">{r.new_jobs}</td><td className="p-3">{r.duplicates}</td></tr>
+              <tr key={r.id} className="border-b border-border last:border-0"><td className="p-3">{formatDateTime(r.started_at)}</td><td className="p-3">{formatDateTime(r.completed_at)}</td><td className="p-3">{r.status}</td><td className="p-3">{r.jobs_found}</td><td className="p-3">{r.new_jobs}</td><td className="p-3">{r.duplicates}</td><td className="p-3">{r.trigger}</td><td className="p-3 text-xs">{(Array.isArray(r.source_results) ? r.source_results : []).map((x: { name: string; status: string; new_jobs: number; error: string | null }) => `${x.name}: ${x.status === "ok" ? `${x.new_jobs} new` : x.status}${x.error ? ` (${x.error})` : ""}`).join(" · ") || "-"}</td></tr>
             ))}</tbody>
           </table>
         </div>
       )}
-      <PhaseNotice phase={3}>The 30-minute GitHub Actions schedule, manual runs, overlap protection, retries and quota tracking are built in Phase 3.</PhaseNotice>
+      <PhaseNotice phase={3}>Manual runs from Job Sources are recorded here now. The 30-minute GitHub Actions schedule and its protected endpoint are built in Phase 3.</PhaseNotice>
     </div>
   );
 }

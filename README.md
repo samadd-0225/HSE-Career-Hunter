@@ -11,7 +11,7 @@ The look follows the candidate's portfolio site: Plus Jakarta Sans, a light back
 | Phase | What | State |
 |---|---|---|
 | 1 | Foundation: auth, database + RLS, dashboard, profile, CV upload, LinkedIn post scoring | **Done** |
-| 2 | Job discovery: Jooble, Adzuna, Greenhouse, Lever, RSS, career pages | Not started |
+| 2 | Job discovery: Jooble, Adzuna, Greenhouse, Lever, RSS, career pages | **Done** (live API checks: see below) |
 | 3 | Scheduled monitoring (GitHub Actions, every 30 min) | Not started |
 | 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Partly done |
 | 5 | Recruiter discovery | Not started (contacts stated in pasted posts are already captured) |
@@ -32,6 +32,14 @@ The in-app **Settings** and **Job Sources** pages show which integrations are wo
 - **70% focus**: Best Matches, the dashboard feed and the Application Writer show only jobs at or above your minimum (default 70, editable in Settings). Lower jobs stay in All Opportunities behind a "Show jobs below 70%" toggle.
 - **Manual score correction** and notes per job; your score wins for ranking and filtering.
 - **Duplicate detection** for pasted posts (text fingerprint + title, and post URL + title).
+- **Job sources** (Job Sources page). You add sources, keywords and filters, can test each source on its own, and press "Run search now":
+  - **Jooble** API: one key per Jooble country site (`JOOBLE_API_KEYS="ae=KEY,sa=KEY"`, or `JOOBLE_API_KEY` + `JOOBLE_API_KEY_REGION`). Each key allows 100 requests a day; the app counts them per UTC day and stops at the limit.
+  - **Adzuna** API (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`). It covers 15 countries (UK, US, Australia, Canada, much of Europe, India, Singapore, South Africa, Brazil, Mexico) but not the Gulf or Pakistan. Daily cap: `ADZUNA_DAILY_LIMIT` (default 200).
+  - **Greenhouse** board tokens and **Lever** site names (global or EU), using their public APIs. **RSS/Atom** feeds. **Company career pages**, read only when they publish schema.org `JobPosting` data and robots.txt allows it.
+  - **LinkedIn / Indeed saved searches** are stored as links you open yourself. They are marked "not directly integrated", and the app never fetches them.
+  - Each source fails on its own, and the run summary shows which sources failed and why. Company boards, feeds and career pages return every vacancy, so the app keeps those that match a keyword or have an HSE title.
+  - Jobs are de-duplicated in this order: source + id, canonical URL, employer + title + location, text fingerprint. A job found on several sources keeps every source ("Also found on"). Two different ids from the same source are never merged.
+  - New jobs are scored straight away, and each run is recorded in the Monitoring Centre.
 - **Dashboard** statistics are computed from your own records only. Monitoring, Gmail and later-phase cards show honest "not set up yet" states.
 
 ## Setup
@@ -67,7 +75,7 @@ npm run dev               # http://localhost:3000
 ## Tests
 
 ```bash
-npm test                  # unit tests: parser, matching engine, email, CV parsing, URL canonicalisation
+npm test                  # unit tests: parser, matching engine, email, CV parsing, URL canonicalisation, job sources
 npm run typecheck
 npm run lint
 npm run build
@@ -75,6 +83,8 @@ ADMIN_DATABASE_URL=postgres://postgres@localhost/postgres npm run test:db   # mi
 ```
 
 `test:db` applies the migrations to a throwaway database with a small stand-in for Supabase's `auth` and `storage` schemas, then checks that one user can never read, insert into or attach to another user's rows or files.
+
+Job source providers are tested against a stubbed `fetch` with payloads shaped like the documented and live responses. To run the app end to end against a local mock of every source, set `ALLOW_SOURCE_BASE_URL_OVERRIDE=true` together with `GREENHOUSE_BASE_URL`, `LEVER_BASE_URL`, `JOOBLE_BASE_URL` and `ADZUNA_BASE_URL`. This also allows `http://` and local addresses, so **never set it in production**.
 
 ## Project layout
 
@@ -86,6 +96,7 @@ src/lib/matching/          taxonomy, requirement extraction, scoring engine
 src/lib/linkedin/          LinkedIn post parser
 src/lib/application/       application email builder (always adds the portfolio link)
 src/lib/cv/                CV text extraction and analysis
+src/lib/sources/           job source providers, HTTP/robots helpers, de-duplication, ingest pipeline
 src/proxy.ts               session refresh and signed-out redirect
 supabase/migrations/       schema, RLS policies, private CV bucket
 supabase/tests/            RLS test (plain PostgreSQL)
@@ -97,6 +108,7 @@ supabase/tests/            RLS test (plain PostgreSQL)
 - `job_sources.configuration` rejects credential-like keys at the database level.
 - Job descriptions and posts are rendered as plain text; links in them are not followed and instructions in them are ignored.
 - CV files live in a private bucket under `<user_id>/`; storage policies restrict each user to their own folder.
+- Source requests have timeouts, bounded retries (429/5xx), a response size cap and no logging of URLs, because some APIs carry keys in the URL. Addresses you type in (feeds, career pages) must be public `https://` URLs; private and local addresses are refused.
 - Drafts only: `user_preferences.automation_mode` can only be `draft_only`.
 
 ## Troubleshooting
