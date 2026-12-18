@@ -3,13 +3,15 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Download, Loader2, RefreshCw, Save } from "lucide-react";
+import Link from "next/link";
+import { Download, ExternalLink, Loader2, Mail, RefreshCw, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { CopyButton } from "@/components/jobs/job-detail-client";
 import { regenerateApplication, saveApplicationDraft } from "@/app/actions/writer";
+import { createGmailDraft } from "@/app/actions/gmail";
 import type { ApplicationPack } from "@/lib/application/writer";
 
 interface Doc {
@@ -22,12 +24,18 @@ export function WriterEditor({
   initial,
   saved,
   docs,
+  gmail,
+  recipients,
+  existingDraft,
   slug,
 }: {
   jobId: string;
   initial: ApplicationPack;
   saved: { coverLetter: string; emailSubject: string; emailBody: string; recruiterMessage: string; selectedCvId: string | null } | null;
   docs: Doc[];
+  gmail: { state: "not_configured" | "not_connected" | "connected" | "needs_reconnect"; email: string | null };
+  recipients: string[];
+  existingDraft: { createdAt: string; recipient: string | null; url: string } | null;
   slug: string;
 }) {
   const router = useRouter();
@@ -39,6 +47,26 @@ export function WriterEditor({
   const [emailBody, setEmailBody] = useState(saved?.emailBody ?? initial.emailBody);
   const [recruiterMessage, setRecruiterMessage] = useState(saved?.recruiterMessage ?? initial.recruiterMessage);
   const [cvId, setCvId] = useState<string | null>(saved?.selectedCvId ?? initial.cv.documentId);
+  const [recipient, setRecipient] = useState(recipients[0] ?? "");
+  const [draftUrl, setDraftUrl] = useState<string | null>(existingDraft?.url ?? null);
+  const [duplicate, setDuplicate] = useState(false);
+
+  const makeDraft = (replaceExisting: boolean) =>
+    start(async () => {
+      const r = await createGmailDraft(jobId, { coverLetter, emailSubject, emailBody, recruiterMessage, selectedCvId: cvId, recipient: recipient.trim() || null, replaceExisting });
+      if (r.ok) {
+        toast.success(r.message);
+        setDraftUrl(r.draftUrl);
+        setDuplicate(false);
+      } else {
+        toast.error(r.error);
+        if (r.existingDraftUrl) {
+          setDraftUrl(r.existingDraftUrl);
+          setDuplicate(true);
+        }
+      }
+      router.refresh();
+    });
 
   const regenerate = () =>
     start(async () => {
@@ -117,6 +145,38 @@ export function WriterEditor({
           <Label htmlFor="w-email">Email</Label>
           <Textarea id="w-email" value={emailBody} onChange={(e) => setEmailBody(e.target.value)} rows={14} />
         </div>
+      </section>
+
+      <section className="glass space-y-3 p-5" aria-labelledby="gmail-heading">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="gmail-heading" className="flex items-center gap-2 text-lg"><Mail className="size-5 text-cyan-ink" />Gmail draft</h2>
+          {gmail.email && <span className="text-xs text-muted-foreground">Connected as {gmail.email}</span>}
+        </div>
+        {gmail.state === "connected" ? (
+          <>
+            <div className="space-y-1.5">
+              <Label htmlFor="w-to">To</Label>
+              <Input id="w-to" type="email" list="w-to-options" value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder="Leave empty to add the address in Gmail" maxLength={254} />
+              <datalist id="w-to-options">{recipients.map((r) => <option key={r} value={r} />)}</datalist>
+              <p className="text-xs text-muted-foreground">{recipients.length ? "Filled from the advert or a verified recruiter contact." : "The advert has no public email address, so the draft has no recipient unless you type one."}</p>
+            </div>
+            {existingDraft && !duplicate && (
+              <p className="text-sm text-muted-foreground">A draft was created on {new Date(existingDraft.createdAt).toLocaleString()}{existingDraft.recipient ? ` to ${existingDraft.recipient}` : ""}.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => makeDraft(false)} disabled={pending}>{pending ? <Loader2 className="animate-spin" /> : <Mail />}Create Gmail draft</Button>
+              {draftUrl && <Button asChild variant="outline"><a href={draftUrl} target="_blank" rel="noopener noreferrer"><ExternalLink />Open Gmail drafts</a></Button>}
+              {(duplicate || existingDraft) && <Button variant="outline" onClick={() => makeDraft(true)} disabled={pending}>I deleted it, create a new one</Button>}
+            </div>
+            <p className="text-xs text-muted-foreground">Saves your edits, then creates one draft in your Gmail with the selected CV attached. The app never sends: you review it in Gmail and press Send.</p>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {gmail.state === "not_configured" && "Gmail is not set up on the server yet. Use Copy or Download above for now."}
+            {gmail.state === "not_connected" && <>Gmail is not connected. <Link className="font-bold text-cyan-ink hover:underline" href="/gmail">Connect Gmail</Link> to create drafts here, or use Copy or Download above.</>}
+            {gmail.state === "needs_reconnect" && <>Google access expired. <Link className="font-bold text-cyan-ink hover:underline" href="/gmail">Connect Gmail again</Link>, or use Copy or Download above.</>}
+          </p>
+        )}
       </section>
 
       <section className="glass space-y-3 p-5">
