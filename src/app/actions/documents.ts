@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/data";
-import { analyseCvText, extractCvText, MAX_CV_BYTES, sniffMime } from "@/lib/cv/parse";
+import { analyseCvText, extractCvText, MAX_CV_BYTES, sniffMime, type ParsedCv } from "@/lib/cv/parse";
+import { extractProfileFromCv, type CvProfile } from "@/lib/cv/profile-extract";
+import { mergeCvIntoProfile, type ApplyMode } from "@/lib/cv/apply";
+import { normaliseProfileRow } from "@/lib/profile";
 import { putFile, removeFile, signedDownloadUrl } from "@/lib/storage";
 import type { ActionResult } from "./profile";
 
@@ -81,8 +84,55 @@ export async function uploadDocument(formData: FormData): Promise<ActionResult &
     await removeFile(storagePath).catch(() => undefined);
     return { ok: false, error: error.message };
   }
+  if (parseStatus !== "parsed") {
+    revalidatePath("/profile");
+    return { ok: true, id: data.id, message: `CV uploaded, but it couldn't be read: ${parseError}` };
+  }
+  // Fill the profile from what the CV states (empty fields only; lists gain new items).
+  const applied = await applyToProfile(db, user.id, (parsedContent as ParsedCv).profile ?? null, "fill");
   revalidatePath("/profile");
-  return { ok: true, id: data.id, message: parseStatus === "parsed" ? "CV uploaded and read. Review what was found below." : `CV uploaded, but it couldn't be read: ${parseError}` };
+  revalidatePath("/");
+  if (!applied.ok) return { ok: true, id: data.id, message: `CV uploaded and read, but your profile couldn't be updated: ${applied.error}` };
+  return {
+    ok: true,
+    id: data.id,
+    message: applied.changed.length
+      ? `CV uploaded. Added to your profile: ${applied.changed.join(", ")}. Please check it.`
+      : "CV uploaded and read. Your profile already had everything this CV states.",
+  };
+}
+
+type UserDb = Awaited<ReturnType<typeof requireUser>>["db"];
+
+async function applyToProfile(db: UserDb, userId: string, cv: CvProfile | null, mode: ApplyMode): Promise<{ ok: true; changed: string[] } | { ok: false; error: string }> {
+  if (!cv) return { ok: true, changed: [] };
+  const { data: row, error } = await db.from("profiles").select("*").eq("id", userId).single();
+  if (error || !row) return { ok: false, error: error?.message ?? "Profile not found." };
+  const { update, changed } = mergeCvIntoProfile(normaliseProfileRow(row), cv, mode);
+  if (changed.length === 0) return { ok: true, changed };
+  const { error: upErr } = await db.from("profiles").update(update).eq("id", userId);
+  if (upErr) return { ok: false, error: upErr.message };
+  return { ok: true, changed };
+}
+
+/**
+ * Updates the profile from a stored CV. "fill" adds only what is missing;
+ * "replace" lets the CV's values win wherever the CV states one.
+ */
+export async function applyCvToProfile(id: string, mode: ApplyMode): Promise<ActionResult> {
+  if (!z.uuid().safeParse(id).success || (mode !== "fill" && mode !== "replace")) return { ok: false, error: "Invalid request." };
+  const { db, user } = await requireUser();
+  const { data: doc, error } = await db.from("candidate_documents").select("parsed_content, parse_status").eq("id", id).eq("user_id", user.id).single();
+  if (error || !doc) return { ok: false, error: "Document not found." };
+  const pc = doc.parsed_content as ParsedCv | null;
+  if (doc.parse_status !== "parsed" || !pc?.text) return { ok: false, error: "This CV couldn't be read, so there is nothing to apply." };
+  // CVs uploaded before automatic filling existed have no extracted profile yet.
+  const cv = pc.profile ?? extractProfileFromCv(pc.text);
+  const res = await applyToProfile(db, user.id, cv, mode);
+  if (!res.ok) return { ok: false, error: res.error };
+  revalidatePath("/profile");
+  revalidatePath("/");
+  return { ok: true, message: res.changed.length ? `Profile updated from this CV: ${res.changed.join(", ")}.` : "Your profile already matches this CV." };
 }
 
 const idSchema = z.uuid();
@@ -145,27 +195,3 @@ export async function getDocumentUrl(id: string): Promise<{ ok: true; url: strin
   }
 }
 
-/** Adds the parsed items the user ticked to their profile (no overwrite of other fields). */
-export async function applyParsedToProfile(input: { skills: string[]; certifications: string[]; experienceYears: number | null }): Promise<ActionResult> {
-  const schema = z.object({
-    skills: z.array(z.string().trim().min(1).max(200)).max(60),
-    certifications: z.array(z.string().trim().min(1).max(200)).max(30),
-    experienceYears: z.number().min(0).max(60).nullable(),
-  });
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: "Invalid selection." };
-  const { db, user } = await requireUser();
-  const { data: p, error } = await db.from("profiles").select("skills, certifications, total_experience_years").eq("id", user.id).single();
-  if (error || !p) return { ok: false, error: "Profile not found." };
-  const skills = Array.from(new Set([...(Array.isArray(p.skills) ? p.skills : []), ...parsed.data.skills]));
-  const certs = Array.isArray(p.certifications) ? [...p.certifications] : [];
-  for (const name of parsed.data.certifications) {
-    if (!certs.some((c: { name: string }) => c.name.toLowerCase() === name.toLowerCase())) certs.push({ name, status: "obtained", year: null });
-  }
-  const update: Record<string, unknown> = { skills, certifications: certs, profile_verified: false, verified_at: null };
-  if (parsed.data.experienceYears !== null) update.total_experience_years = parsed.data.experienceYears;
-  const { error: upErr } = await db.from("profiles").update(update).eq("id", user.id);
-  if (upErr) return { ok: false, error: upErr.message };
-  revalidatePath("/", "layout");
-  return { ok: true, message: "Added to your profile. Please re-verify your profile." };
-}

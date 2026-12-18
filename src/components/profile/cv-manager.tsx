@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { applyParsedToProfile, deleteDocument, getDocumentUrl, uploadDocument, setDefaultDocument, updateDocument } from "@/app/actions/documents";
+import { applyCvToProfile, deleteDocument, getDocumentUrl, uploadDocument, setDefaultDocument, updateDocument } from "@/app/actions/documents";
 import type { ParsedCv } from "@/lib/cv/parse";
 import { formatDate } from "@/lib/format";
 
@@ -37,65 +37,74 @@ export interface CvDocument {
 const ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const selectCls = "h-9 rounded-xl border border-input bg-white px-3 text-sm";
 
-function ParsedReview({ doc, profileSkills, profileCerts }: { doc: CvDocument; profileSkills: string[]; profileCerts: string[] }) {
-  const pc = doc.parsed_content!;
-  const router = useRouter();
-  const newSkills = pc.skills.map((s) => s.label).filter((l) => !profileSkills.some((p) => p.toLowerCase() === l.toLowerCase()));
-  const newCerts = pc.certifications.map((c) => c.label).filter((l) => !profileCerts.some((p) => p.toLowerCase().includes(l.toLowerCase().split(" (")[0].toLowerCase())));
-  const [skills, setSkills] = useState<string[]>([]);
-  const [certs, setCerts] = useState<string[]>([]);
-  const [useYears, setUseYears] = useState(false);
-  const [pending, start] = useTransition();
-  const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-
+function Found({ label, value }: { label: string; value: string | null | undefined }) {
   return (
-    <div className="space-y-4 rounded-xl bg-[#f7f9fc] p-4 text-sm">
-      <p className="text-muted-foreground">Found in this CV ({pc.wordCount.toLocaleString()} words{pc.truncated ? ", long file shortened" : ""}). Tick only what is correct, then add it to your profile.</p>
-      <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <p className="mb-1 font-bold">Skills not yet in your profile</p>
-          {newSkills.length === 0 ? <p className="text-muted-foreground">None new.</p> : newSkills.map((s) => (
-            <label key={s} className="flex items-center gap-2"><input type="checkbox" checked={skills.includes(s)} onChange={() => toggle(skills, setSkills, s)} />{s}</label>
-          ))}
-        </div>
-        <div>
-          <p className="mb-1 font-bold">Certifications not yet in your profile</p>
-          {newCerts.length === 0 ? <p className="text-muted-foreground">None new.</p> : newCerts.map((c) => (
-            <label key={c} className="flex items-center gap-2"><input type="checkbox" checked={certs.includes(c)} onChange={() => toggle(certs, setCerts, c)} />{c}</label>
-          ))}
-          {pc.yearsMentioned !== null && (
-            <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={useYears} onChange={() => setUseYears(!useYears)} />Set total experience to {pc.yearsMentioned} years (stated in the CV)</label>
-          )}
-        </div>
-        {pc.educationLines.length > 0 && (
-          <div><p className="mb-1 font-bold">Education lines</p><ul className="list-disc pl-5 text-muted-foreground">{pc.educationLines.map((l, i) => <li key={i}>{l}</li>)}</ul></div>
-        )}
-        {pc.experienceLines.length > 0 && (
-          <div><p className="mb-1 font-bold">Roles with dates</p><ul className="list-disc pl-5 text-muted-foreground">{pc.experienceLines.map((l, i) => <li key={i}>{l}</li>)}</ul><p className="mt-1 text-xs text-muted-foreground">Copy dates into Employment history above.</p></div>
-        )}
-        {(pc.emails.length > 0 || pc.phones.length > 0) && (
-          <div><p className="mb-1 font-bold">Contact details</p><p className="text-muted-foreground">{[...pc.emails, ...pc.phones].join(" · ")}</p></div>
-        )}
-      </div>
-      <Button
-        size="sm"
-        disabled={pending || (skills.length === 0 && certs.length === 0 && !useYears)}
-        onClick={() =>
-          start(async () => {
-            const res = await applyParsedToProfile({ skills, certifications: certs, experienceYears: useYears ? pc.yearsMentioned : null });
-            if (res.ok) toast.success(res.message ?? "Added");
-            else toast.error(res.error);
-            router.refresh();
-          })
-        }
-      >
-        {pending ? <Loader2 className="animate-spin" /> : <Save />}Add ticked items to profile
-      </Button>
+    <div className="flex gap-2">
+      <dt className="w-36 shrink-0 text-muted-foreground">{label}</dt>
+      <dd className={value ? "text-navy-deep" : "text-muted-foreground"}>{value || "Not in this CV"}</dd>
     </div>
   );
 }
 
-function DocRow({ doc, profileSkills, profileCerts }: { doc: CvDocument; profileSkills: string[]; profileCerts: string[] }) {
+function ParsedReview({ doc }: { doc: CvDocument }) {
+  const pc = doc.parsed_content!;
+  const cv = pc.profile;
+  const router = useRouter();
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [pending, start] = useTransition();
+  const apply = (mode: "fill" | "replace") =>
+    start(async () => {
+      const res = await applyCvToProfile(doc.id, mode);
+      if (res.ok) toast.success(res.message ?? "Profile updated");
+      else toast.error(res.error);
+      setConfirmReplace(false);
+      router.refresh();
+    });
+
+  return (
+    <div className="space-y-4 rounded-xl bg-[#f7f9fc] p-4 text-sm">
+      <p className="text-muted-foreground">
+        What this CV states ({pc.wordCount.toLocaleString()} words{pc.truncated ? ", long file shortened" : ""}). When you uploaded it, these details filled the empty parts of your profile. Anything the CV doesn&apos;t state was left for you to add.
+      </p>
+      {cv ? (
+        <dl className="grid gap-1.5 md:grid-cols-2">
+          <Found label="Name" value={cv.full_name} />
+          <Found label="Headline" value={cv.headline} />
+          <Found label="Email" value={cv.email} />
+          <Found label="Phone" value={cv.phone} />
+          <Found label="Location" value={[cv.city, cv.country].filter(Boolean).join(", ")} />
+          <Found label="Nationality" value={cv.nationality} />
+          <Found label="Current role" value={[cv.current_position, cv.organisation].filter(Boolean).join(" at ")} />
+          <Found label="Years of experience" value={cv.total_experience_years !== null ? `${cv.total_experience_years} (stated in the CV)` : null} />
+          <Found label="LinkedIn" value={cv.linkedin_url} />
+          <Found label="Portfolio" value={cv.portfolio_url} />
+          <Found label="Roles" value={cv.experience.length ? cv.experience.map((e) => `${e.title}${e.organisation ? `, ${e.organisation}` : ""} (${[e.start, e.end].filter(Boolean).join(" – ")})`).join("; ") : null} />
+          <Found label="Education" value={cv.education.length ? cv.education.map((e) => [e.degree, e.institution, e.year].filter(Boolean).join(", ")).join("; ") : null} />
+          <Found label="Certifications" value={cv.certifications.length ? cv.certifications.map((c) => c.name + (c.status === "in_progress" ? " (in progress)" : "")).join("; ") : null} />
+          <Found label="Skills" value={cv.skills.length ? cv.skills.join(", ") : null} />
+        </dl>
+      ) : (
+        <p className="text-muted-foreground">This CV was uploaded before automatic filling existed. Use the buttons below to read it into your profile.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={pending} onClick={() => apply("fill")}>
+          {pending ? <Loader2 className="animate-spin" /> : <Save />}Fill missing details from this CV
+        </Button>
+        {confirmReplace ? (
+          <>
+            <span>Replace your profile details with this CV&apos;s wherever it states one?</span>
+            <Button size="sm" variant="destructive" disabled={pending} onClick={() => apply("replace")}>Replace</Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirmReplace(false)}>Cancel</Button>
+          </>
+        ) : (
+          <Button size="sm" variant="outline" disabled={pending} onClick={() => setConfirmReplace(true)}>Replace profile details with this CV</Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DocRow({ doc }: { doc: CvDocument }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [type, setType] = useState(doc.document_type);
@@ -147,7 +156,7 @@ function DocRow({ doc, profileSkills, profileCerts }: { doc: CvDocument; profile
             <label className="flex items-center gap-2 pb-2 text-sm"><Switch checked={verified} onCheckedChange={setVerified} />Checked</label>
             <Button size="sm" disabled={pending} onClick={() => run(() => updateDocument(doc.id, { documentType: type, versionLabel: label, verified }))}><Save />Save</Button>
           </div>
-          {doc.parsed_content && doc.parse_status === "parsed" && <ParsedReview doc={doc} profileSkills={profileSkills} profileCerts={profileCerts} />}
+          {doc.parsed_content && doc.parse_status === "parsed" && <ParsedReview doc={doc} />}
           {confirmDelete ? (
             <div className="flex items-center gap-2 text-sm">
               <span>Delete this CV file permanently?</span>
@@ -163,7 +172,7 @@ function DocRow({ doc, profileSkills, profileCerts }: { doc: CvDocument; profile
   );
 }
 
-export function CvManager({ documents, profileSkills, profileCerts }: { documents: CvDocument[]; profileSkills: string[]; profileCerts: string[] }) {
+export function CvManager({ documents }: { documents: CvDocument[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -201,7 +210,7 @@ export function CvManager({ documents, profileSkills, profileCerts }: { document
       <div className="glass space-y-4 p-5 sm:p-6">
         <div>
           <h2 className="text-lg">Upload a CV version</h2>
-          <p className="text-sm text-muted-foreground">PDF or Word (.docx), up to 4 MB. Files are stored privately; only you can open them.</p>
+          <p className="text-sm text-muted-foreground">PDF or Word (.docx), up to 4 MB. Files are stored privately; only you can open them. What the CV states fills the empty parts of your profile automatically.</p>
         </div>
         <div className="grid gap-3 md:grid-cols-[1.4fr_1fr_1fr_auto] md:items-end">
           <div className="space-y-1"><Label htmlFor="cv-file">File</Label><Input id="cv-file" ref={inputRef} type="file" accept={ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>
@@ -215,7 +224,7 @@ export function CvManager({ documents, profileSkills, profileCerts }: { document
       {documents.length === 0 ? (
         <p className="glass p-6 text-center text-sm text-muted-foreground">No CVs uploaded yet. Add your HSE Engineer, Environmental / Sustainability, HSE Compliance and International HSE versions.</p>
       ) : (
-        <ul className="space-y-3">{documents.map((d) => <DocRow key={d.id} doc={d} profileSkills={profileSkills} profileCerts={profileCerts} />)}</ul>
+        <ul className="space-y-3">{documents.map((d) => <DocRow key={d.id} doc={d} />)}</ul>
       )}
     </div>
   );

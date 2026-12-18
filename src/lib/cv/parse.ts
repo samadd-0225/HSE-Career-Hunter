@@ -1,11 +1,12 @@
 /**
  * Extracts text from an uploaded CV (PDF or DOCX) and pulls out candidate
- * details for the user to review. Nothing parsed here is applied to the
- * profile automatically: the user picks what to keep.
+ * details. On upload the details the CV states fill the empty parts of the
+ * profile (see ./apply.ts); nothing the CV doesn't state is added.
  */
 import { CERTIFICATIONS, SKILL_CONCEPTS } from "../matching/taxonomy";
 import { detectCertificationIds, detectConcepts } from "../matching/requirements";
 import { uniq } from "../matching/text";
+import { extractProfileFromCv, type CvProfile } from "./profile-extract";
 
 export const PDF_MIME = "application/pdf";
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -25,6 +26,8 @@ export interface ParsedCv {
   experienceLines: string[];
   yearsMentioned: number | null;
   wordCount: number;
+  /** Profile fields the CV states (missing on CVs uploaded before this was added). */
+  profile?: CvProfile;
 }
 
 export async function extractCvText(bytes: Uint8Array, mime: string): Promise<string> {
@@ -81,5 +84,6 @@ export function analyseCvText(raw: string): ParsedCv {
     experienceLines,
     yearsMentioned: yearsMatch ? parseInt(yearsMatch[1], 10) : null,
     wordCount: text.split(/\s+/).filter(Boolean).length,
+    profile: extractProfileFromCv(text),
   };
 }
