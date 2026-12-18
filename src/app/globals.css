@@ -1,0 +1,153 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Design tokens taken from the candidate's portfolio site
+ * (abdul-samad-ehs-portfolio.vercel.app): light background with a faint
+ * navy grid, safety-yellow primary, cyan/teal accents, navy cards.
+ */
+:root {
+  --navy-deep: #0b1426;
+  --navy-mid: #101d35;
+  --navy-card: #132037;
+  --navy-soft: #16233f;
+  --charcoal: #202833;
+  --charcoal-soft: #2a323e;
+  --fg: #1c2430;
+  --muted-ink: #5b6472;
+  --grey: #e9edf2;
+  --yellow: #f5c400;
+  --gold: #e5aa00;
+  --yellow-ink: #8a6900;
+  --cyan: #35c6d9;
+  --cyan-ink: #0e7490;
+  --teal: #18b5a5;
+  --teal-ink: #0f766e;
+  --shadow-card: 0 18px 44px -20px rgba(15, 23, 42, 0.16);
+  --shadow-yellow: 0 18px 44px -18px rgba(245, 196, 0, 0.35);
+
+  --radius: 0.75rem;
+  --background: #ffffff;
+  --foreground: var(--fg);
+  --card: #ffffff;
+  --card-foreground: var(--fg);
+  --popover: #ffffff;
+  --popover-foreground: var(--fg);
+  --primary: var(--yellow);
+  --primary-foreground: var(--navy-deep);
+  --secondary: #f3f5f8;
+  --secondary-foreground: var(--navy-deep);
+  --muted: #f3f5f8;
+  --muted-foreground: var(--muted-ink);
+  --accent: rgba(53, 198, 217, 0.12);
+  --accent-foreground: var(--cyan-ink);
+  --destructive: #dc2626;
+  --border: rgba(11, 20, 38, 0.08);
+  --input: rgba(11, 20, 38, 0.14);
+  --ring: var(--cyan);
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-navy-deep: var(--navy-deep);
+  --color-navy-mid: var(--navy-mid);
+  --color-navy-card: var(--navy-card);
+  --color-navy-soft: var(--navy-soft);
+  --color-charcoal: var(--charcoal);
+  --color-ink: var(--fg);
+  --color-grey: var(--grey);
+  --color-yellow: var(--yellow);
+  --color-gold: var(--gold);
+  --color-yellow-ink: var(--yellow-ink);
+  --color-cyan: var(--cyan);
+  --color-cyan-ink: var(--cyan-ink);
+  --color-teal: var(--teal);
+  --color-teal-ink: var(--teal-ink);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 6px);
+  --shadow-card: var(--shadow-card);
+  --shadow-yellow: var(--shadow-yellow);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply text-foreground antialiased;
+    min-height: 100vh;
+    background:
+      repeating-linear-gradient(0deg, rgba(11, 20, 38, 0.043) 0 1px, transparent 1px 64px),
+      repeating-linear-gradient(90deg, rgba(11, 20, 38, 0.043) 0 1px, transparent 1px 64px),
+      radial-gradient(900px 520px at 88% -5%, rgba(245, 196, 0, 0.14), transparent 60%),
+      radial-gradient(800px 520px at -5% 15%, rgba(53, 198, 217, 0.16), transparent 60%),
+      radial-gradient(760px 500px at 50% 112%, rgba(24, 181, 165, 0.14), transparent 60%),
+      linear-gradient(#ffffff, #f7f9fc 55%, #ffffff);
+    background-attachment: fixed;
+  }
+  h1, h2, h3 {
+    @apply font-extrabold tracking-tight text-navy-deep;
+  }
+}
+
+@layer components {
+  /* Gradient heading text, as on the portfolio */
+  .title-gradient {
+    background: linear-gradient(90deg, var(--navy-deep), var(--cyan-ink) 65%, var(--teal-ink));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .eyebrow {
+    @apply text-[11.5px] font-bold uppercase tracking-[0.2em] text-yellow-ink;
+  }
+  .glass {
+    @apply rounded-[18px] border border-border bg-white shadow-card;
+  }
+  .btn-safety {
+    background: linear-gradient(100deg, var(--yellow), var(--gold));
+    box-shadow: var(--shadow-yellow);
+    @apply font-bold text-navy-deep;
+  }
+  .pill-yellow {
+    @apply inline-flex items-center rounded-full border border-[rgba(245,196,0,0.3)] bg-[rgba(245,196,0,0.14)] px-3 py-1 text-[11.5px] font-bold text-yellow-ink;
+  }
+  .pill-cyan {
+    @apply inline-flex items-center rounded-full border border-[rgba(53,198,217,0.3)] bg-[rgba(53,198,217,0.12)] px-2.5 py-0.5 text-[11px] font-bold text-cyan-ink;
+  }
+  .pill-teal {
+    @apply inline-flex items-center rounded-full border border-[rgba(24,181,165,0.3)] bg-[rgba(24,181,165,0.12)] px-2.5 py-0.5 text-[11px] font-bold text-teal-ink;
+  }
+  .pill-grey {
+    @apply inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground;
+  }
+  .pill-red {
+    @apply inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-bold text-red-700;
+  }
+  .navy-panel {
+    background: linear-gradient(160deg, var(--navy-soft), var(--charcoal) 120%);
+    border: 1px solid rgba(245, 196, 0, 0.18);
+    box-shadow: 0 34px 60px -18px rgba(2, 8, 23, 0.7);
+    @apply rounded-[22px] text-white;
+  }
+}
