@@ -2,12 +2,13 @@ import "server-only";
 import type { Db } from "@/lib/db/query";
 import { baseUrl } from "@/lib/sources/http";
 import { decryptToken, encryptToken } from "./crypto";
-import { GoogleOAuthError, googleConfigured, hasComposeScope, refreshAccessToken, type TokenResponse } from "./oauth";
+import { GMAIL_READONLY_SCOPE, GoogleOAuthError, googleConfigured, hasComposeScope, refreshAccessToken, type TokenResponse } from "./oauth";
 
 /**
- * Gmail API calls the app makes. Only users.drafts.create is used (plus
- * users.getProfile to show which address is connected). Nothing here can
- * send email: messages.send and drafts.send are never called.
+ * Gmail API calls the app makes: users.drafts.create, users.getProfile (to
+ * show which address is connected) and, only with the user's read-only
+ * permission, users.messages.list/get for LinkedIn job-alert emails. Nothing
+ * here can send email: messages.send and drafts.send are never called.
  * https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/create
  */
 const API_BASE = () => baseUrl("GMAIL_API_BASE_URL", "https://gmail.googleapis.com");
@@ -26,7 +27,7 @@ export interface GmailConnection {
 export type GmailStatus =
   | { state: "not_configured" }
   | { state: "not_connected" }
-  | { state: "connected"; email: string | null; connectedAt: string }
+  | { state: "connected"; email: string | null; connectedAt: string; readAlerts: boolean }
   | { state: "needs_reconnect"; email: string | null; error: string };
 
 export async function getConnection(db: Db, userId: string): Promise<GmailConnection | null> {
@@ -40,7 +41,7 @@ export async function gmailStatus(db: Db, userId: string): Promise<GmailStatus> 
   if (!googleConfigured()) return { state: "not_configured" };
   if (!conn) return { state: "not_connected" };
   if (conn.last_error) return { state: "needs_reconnect", email: conn.google_email, error: conn.last_error };
-  return { state: "connected", email: conn.google_email, connectedAt: conn.connected_at };
+  return { state: "connected", email: conn.google_email, connectedAt: conn.connected_at, readAlerts: hasReadScope(conn.scope) };
 }
 
 /** Stores the tokens from a fresh consent. The refresh token is required. */
@@ -176,4 +177,40 @@ export async function createDraft(accessToken: string, mime: string): Promise<{ 
 
 export function gmailDraftsUrl(email: string | null): string {
   return email ? `https://mail.google.com/mail/u/${encodeURIComponent(email)}/#drafts` : "https://mail.google.com/mail/#drafts";
+}
+
+export { GMAIL_READONLY_SCOPE };
+
+export function hasReadScope(scope: string | null | undefined): boolean {
+  return (scope ?? "").split(/\s+/).includes(GMAIL_READONLY_SCOPE);
+}
+
+interface GmailPart {
+  mimeType?: string;
+  body?: { data?: string; size?: number };
+  parts?: GmailPart[];
+}
+
+/** Message ids matching a Gmail search (users.messages.list). */
+export async function listMessageIds(accessToken: string, q: string, max = 30): Promise<string[]> {
+  const params = new URLSearchParams({ q, maxResults: String(Math.min(100, max)) });
+  const json = (await gmailFetch(`/gmail/v1/users/me/messages?${params.toString()}`, accessToken, { method: "GET" })) as { messages?: { id?: string }[] };
+  return (json?.messages ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string" && /^[0-9a-f]+$/i.test(id));
+}
+
+/** One message's HTML and text bodies and its date (users.messages.get, format=full). */
+export async function getMessageBodies(accessToken: string, id: string): Promise<{ html: string | null; text: string | null; date: string | null }> {
+  const json = (await gmailFetch(`/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`, accessToken, { method: "GET" })) as { internalDate?: string; payload?: GmailPart };
+  let html: string | null = null;
+  let text: string | null = null;
+  const walk = (p: GmailPart | undefined) => {
+    if (!p) return;
+    const data = p.body?.data ? Buffer.from(p.body.data, "base64url").toString("utf8") : null;
+    if (data && p.mimeType === "text/html" && html === null) html = data;
+    if (data && p.mimeType === "text/plain" && text === null) text = data;
+    p.parts?.forEach(walk);
+  };
+  walk(json?.payload);
+  const ms = Number(json?.internalDate);
+  return { html, text, date: Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null };
 }

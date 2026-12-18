@@ -36,6 +36,11 @@ export const CURATED_BOARDS: { config: SourceConfig; countries: string[]; eviden
     countries: ["Saudi Arabia", "United Arab Emirates"],
     evidence: "apply.workable.com/tajhr: HSE Analyst (Saudi Arabia)",
   },
+  {
+    config: { provider: "recruitee", company_slug: "hudsonmanpower", company: "Hudson Manpower" },
+    countries: ["Saudi Arabia", "United Arab Emirates", "Qatar", "Oman", "Kuwait"],
+    evidence: "hudsonmanpower.recruitee.com: Safety Engineer (Power OHTL projects, Saudi Arabia); new Gulf engineering jobs posted daily (read 2026-12-18)",
+  },
 ];
 
 const ROLE_WORD = /\b(?:engineer|officer|consultant|specialist|advis[eo]r|supervisor|coordinator|manager|inspector|lead|analyst|auditor|practitioner)\b/i;
@@ -112,5 +117,8 @@ export function autoSources(preferredCountries: string[], avail: SourceAvailabil
   }
 
   for (const b of CURATED_BOARDS) if (b.countries.some((c) => wants(c))) sources.push(b.config);
+  // LinkedIn jobs arrive through the user's own LinkedIn job-alert emails (read-only Gmail
+  // permission). Until that permission is given, this source is skipped with a clear note.
+  sources.push({ provider: "linkedin_alerts" });
   return { sources, notes };
 }

@@ -6,6 +6,7 @@ import { createUserDb } from "@/lib/db/server";
 import { getSessionUser } from "@/lib/auth/server";
 import { isBackendConfigured } from "@/lib/env";
 import { isOwnerEmail } from "@/lib/owner";
+import { isRecent } from "@/lib/freshness";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
 
 /**
@@ -74,6 +75,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   monitoring_enabled: true,
   gmail_connected: false,
   automation_mode: "draft_only",
+  max_job_age_days: 15,
 };
 
 export const getPreferences = cache(async (): Promise<Preferences> => {
@@ -155,8 +157,9 @@ export function effectiveScore(m: MatchRow | null): number | null {
  * Jobs with their match, best score first. The score filter runs on the
  * server and uses the effective score (your manual correction wins).
  */
-export async function listJobs(opts: { minScore?: number | null; limit?: number; sort?: "score" | "newest" } = {}): Promise<JobWithMatch[]> {
+export async function listJobs(opts: { minScore?: number | null; limit?: number; sort?: "score" | "newest"; includeOld?: boolean } = {}): Promise<JobWithMatch[]> {
   const { db } = await requireUser();
+  const maxAge = opts.includeOld ? null : (await getPreferences()).max_job_age_days;
   const { data, error } = await db
     .from("jobs")
     .select("*, job_matches(*)")
@@ -169,6 +172,10 @@ export async function listJobs(opts: { minScore?: number | null; limit?: number;
     const match = Array.isArray(job_matches) ? (job_matches[0] ?? null) : job_matches;
     return { ...(job as JobRow), match };
   });
+  if (maxAge !== null) {
+    const now = Date.now();
+    rows = rows.filter((r) => isRecent(r, maxAge, now));
+  }
   if (opts.minScore !== undefined && opts.minScore !== null) {
     const min = opts.minScore;
     rows = rows.filter((r) => (effectiveScore(r.match) ?? -1) >= min);

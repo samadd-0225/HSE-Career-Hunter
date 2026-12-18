@@ -57,7 +57,7 @@ export async function testSource(id: string): Promise<ActionResult> {
   if (error || !source) return { ok: false, error: "Source not found." };
   const parsed = parseStoredConfig(source as StoredSource);
   if (!parsed.ok) return { ok: false, error: parsed.error };
-  const provider = providerFor(parsed.config, quotaContext(db));
+  const provider = providerFor(parsed.config, quotaContext(db, user.id));
   if (!provider) return { ok: true, message: "This is a saved link. It is opened by you, not searched by the app." };
   const now = new Date().toISOString();
   try {

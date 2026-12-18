@@ -375,3 +375,50 @@ describe("shapes seen in live responses (2026-12-18)", () => {
     expect(j).toMatchObject({ country: "United States", workArrangement: "hybrid", salaryText: "per year salary", salaryMin: 85000 });
   });
 });
+
+import { RecruiteeProvider } from "@/lib/sources/providers/recruitee";
+import { isFreshPosting, isRecent } from "@/lib/freshness";
+
+describe("Recruitee provider", () => {
+  const offer = {
+    id: 2872499,
+    title: "Safety Engineer | Power OHTL Projects | Saudi Arabia",
+    company_name: "Hudson Manpower",
+    description: "<p>NEBOSH IGC required. Site inspections, permit to work.</p>",
+    requirements: "<ul><li>5 years HSE</li></ul>",
+    location: "Riyadh, Riyadh Province, Saudi Arabia",
+    city: "Riyadh",
+    country: "Saudi Arabia",
+    careers_url: "https://hudsonmanpower.recruitee.com/o/safety-engineer",
+    published_at: "2026-12-15 11:09:47 UTC",
+    created_at: "2026-12-15 11:06:19 UTC",
+    close_at: null,
+    status: "published",
+  };
+  it("normalises a live-shaped offer", () => {
+    const j = new RecruiteeProvider("hudsonmanpower", "Hudson Manpower").normaliseJob(offer)!;
+    expect(j.sourceJobId).toBe("hudsonmanpower:2872499");
+    expect(j.postedAt).toBe("2026-12-15T11:09:47.000Z");
+    expect(j.country).toBe("Saudi Arabia");
+    expect(j.description).toContain("NEBOSH IGC");
+    expect(j.description).toContain("5 years HSE");
+  });
+  it("skips unpublished offers", () => {
+    expect(new RecruiteeProvider("x", null).normaliseJob({ ...offer, status: "closed" })).toBeNull();
+  });
+});
+
+describe("freshness", () => {
+  const now = Date.parse("2026-12-18T12:00:00Z");
+  it("keeps postings within the limit and drops older ones", () => {
+    expect(isFreshPosting({ postedAt: "2026-12-10T00:00:00Z" }, 15, now)).toBe(true);
+    expect(isFreshPosting({ postedAt: "2025-11-01T00:00:00Z" }, 15, now)).toBe(false);
+    expect(isFreshPosting({ postedAt: null, sourceUpdatedAt: "2026-10-01T00:00:00Z" }, 15, now)).toBe(false);
+    expect(isFreshPosting({ postedAt: null }, 15, now)).toBe(true);
+  });
+  it("hides saved jobs older than the limit, counting undated ones from discovery", () => {
+    expect(isRecent({ posted_at: "2025-06-01T00:00:00Z", discovered_at: "2026-12-18T00:00:00Z" }, 15, now)).toBe(false);
+    expect(isRecent({ posted_at: null, discovered_at: "2026-12-17T00:00:00Z" }, 15, now)).toBe(true);
+    expect(isRecent({ posted_at: null, discovered_at: "2026-11-01T00:00:00Z" }, 15, now)).toBe(false);
+  });
+});

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { PageHeader } from "@/components/shared/page-header";
 import { FilterBar, JobList, ThresholdToggle, applyFilters, scoreOf, type JobFilters } from "@/components/jobs/job-list";
 import { getPreferences, listJobs } from "@/lib/data";
@@ -29,7 +28,7 @@ export default async function OpportunitiesPage({ searchParams }: PageProps<"/op
       <JobList
         jobs={jobs}
         emptyTitle={all.length ? "Nothing to show with these settings" : "No jobs saved yet"}
-        emptyBody={<>Add vacancies from LinkedIn posts in <Link className="font-bold text-cyan-ink" href="/discover">Discover Jobs</Link>.</>}
+        emptyBody={<>The app searches every 30 minutes and keeps jobs posted in the last {prefs.max_job_age_days} days. New ones appear here by themselves.</>}
       />
     </div>
   );

@@ -11,6 +11,8 @@ import { JoobleProvider } from "./providers/jooble";
 import { LEVER_SITE_RE, LeverProvider } from "./providers/lever";
 import { RssProvider } from "./providers/rss";
 import { WORKABLE_ACCOUNT_RE, WorkableProvider } from "./providers/workable";
+import { RECRUITEE_COMPANY_RE, RecruiteeProvider } from "./providers/recruitee";
+import { LinkedInAlertsProvider } from "./providers/linkedin-alerts";
 import { validatePublicUrl } from "./http";
 import type { ProviderContext } from "./common";
 import type { JobSourceProvider } from "./types";
@@ -31,6 +33,8 @@ export const sourceConfigSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("greenhouse"), board_token: z.string().trim().regex(BOARD_TOKEN_RE, "Board tokens are letters, numbers, - and _ (from boards.greenhouse.io/<token>)."), company }),
   z.object({ provider: z.literal("lever"), site: z.string().trim().regex(LEVER_SITE_RE, "Use the site name from jobs.lever.co/<site>."), region: z.enum(["global", "eu"]).default("global"), company }),
   z.object({ provider: z.literal("workable"), account: z.string().trim().regex(WORKABLE_ACCOUNT_RE, "Use the account name from apply.workable.com/<account>."), company }),
+  z.object({ provider: z.literal("recruitee"), company_slug: z.string().trim().regex(RECRUITEE_COMPANY_RE, "Use the name from <company>.recruitee.com."), company }),
+  z.object({ provider: z.literal("linkedin_alerts") }),
   z.object({ provider: z.literal("rss"), url: publicUrl, label: z.string().trim().max(120).optional() }),
   z.object({ provider: z.literal("career_page"), url: publicUrl, company }),
   z.object({ provider: z.literal("saved_search"), url: publicUrl, site: z.enum(["linkedin", "indeed", "other"]), label: z.string().trim().max(120).optional() }),
@@ -44,6 +48,8 @@ export const SOURCE_TYPE_FOR: Record<SourceConfig["provider"], string> = {
   greenhouse: "ats",
   lever: "ats",
   workable: "ats",
+  recruitee: "ats",
+  linkedin_alerts: "api",
   rss: "rss",
   career_page: "career_page",
   saved_search: "saved_search",
@@ -61,6 +67,10 @@ export function displayNameFor(c: SourceConfig): string {
       return `Lever: ${c.company ?? c.site}${c.region === "eu" ? " (EU)" : ""}`;
     case "workable":
       return `Workable: ${c.company ?? c.account}`;
+    case "recruitee":
+      return `Recruitee: ${c.company ?? c.company_slug}`;
+    case "linkedin_alerts":
+      return "LinkedIn (job alerts in Gmail)";
     case "rss":
       return `Feed: ${c.label || new URL(c.url).hostname}`.slice(0, 120);
     case "career_page":
@@ -98,6 +108,10 @@ export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSour
       return new LeverProvider(config.site, config.region, config.company ?? null);
     case "workable":
       return new WorkableProvider(config.account, config.company ?? null);
+    case "recruitee":
+      return new RecruiteeProvider(config.company_slug, config.company ?? null);
+    case "linkedin_alerts":
+      return new LinkedInAlertsProvider(ctx);
     case "rss":
       return new RssProvider(config.url, config.label ?? null);
     case "career_page":

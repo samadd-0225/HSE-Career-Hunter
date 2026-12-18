@@ -13,8 +13,16 @@ export const HSE_TITLE_TERMS = [
 /** Reserves one request against a daily quota; false means the limit is reached. */
 export type ReserveRequest = (bucket: string) => Promise<boolean>;
 
+/** Read-only access to the user's Gmail, for LinkedIn job-alert emails. */
+export interface GmailAlertReader {
+  list(q: string, max: number): Promise<string[]>;
+  get(id: string): Promise<{ html: string | null; text: string | null; date: string | null }>;
+}
+
 export interface ProviderContext {
   reserve: ReserveRequest;
+  /** Throws ProviderError("not_configured") when Gmail isn't connected with read permission. */
+  gmailAlerts?: () => Promise<GmailAlertReader>;
 }
 
 /** No accounting (used by health checks and tests). */

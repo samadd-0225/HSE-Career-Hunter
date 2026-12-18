@@ -26,6 +26,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
   const emailNotes = prefs.email_notifications;
   const [monitoring, setMonitoring] = useState(prefs.monitoring_enabled);
   const [interval, setIntervalMinutes] = useState(INTERVALS.includes(prefs.monitoring_interval_minutes as Interval) ? (prefs.monitoring_interval_minutes as Interval) : 30);
+  const [maxAge, setMaxAge] = useState(prefs.max_job_age_days ?? 15);
   const [pending, start] = useTransition();
 
   return (
@@ -34,7 +35,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes, monitoring_enabled: monitoring, monitoring_interval_minutes: interval });
+          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes, monitoring_enabled: monitoring, monitoring_interval_minutes: interval, max_job_age_days: maxAge });
           if (res.ok) toast.success(res.message ?? "Saved");
           else toast.error(res.error);
           router.refresh();
@@ -60,6 +61,13 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
           <Label htmlFor="excluded">Excluded countries</Label>
           <Textarea id="excluded" rows={10} value={excluded} onChange={(e) => setExcluded(e.target.value)} />
         </div>
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="max-age">Only jobs posted in the last</Label>
+        <select id="max-age" value={maxAge} onChange={(e) => setMaxAge(Number(e.target.value))} className="h-10 rounded-xl border border-input bg-white/80 px-3 text-sm">
+          {[7, 10, 15, 30].map((d) => <option key={d} value={d}>{d} days</option>)}
+        </select>
+        <p className="text-xs text-muted-foreground">Older vacancies are not fetched and are hidden from your lists. Jobs whose source gives no posting date count from the day the app found them.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
         <label className="flex items-center gap-3 text-sm">

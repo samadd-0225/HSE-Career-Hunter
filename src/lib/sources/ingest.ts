@@ -14,10 +14,12 @@ import { JOOBLE_DAILY_LIMIT } from "./providers/jooble";
 import { DuplicateIndex, jobFingerprint, type ExistingJobKey, type ProvenanceEntry } from "./dedupe";
 import { parseStoredConfig, providerFor, type SourceConfig, type StoredSource } from "./registry";
 import { countryNameFromCode } from "./text";
+import { DEFAULT_MAX_JOB_AGE_DAYS, isFreshPosting } from "@/lib/freshness";
 import { notify, sameCountry, type NewNotification } from "@/lib/notifications/notify";
 import { discoverContacts } from "@/lib/recruiters/discover";
 import { ProviderError, type NormalisedJob, type SearchOptions, type SearchQuery } from "./types";
-import type { ProviderContext } from "./common";
+import type { GmailAlertReader, ProviderContext } from "./common";
+import { getAccessToken, getConnection, getMessageBodies, hasReadScope, listMessageIds } from "@/lib/gmail/client";
 
 export interface KeywordSet {
   keywords: string[];
@@ -67,14 +69,34 @@ export function scheduledQueriesPerRun(provider: "jooble" | "adzuna", intervalMi
  * Daily request accounting. With a signed-in client the database takes the
  * user from the session; the scheduled collector (service role) passes it.
  */
-export function quotaContext(db: Db): ProviderContext {
+export function quotaContext(db: Db, userId?: string): ProviderContext {
+  let reader: Promise<GmailAlertReader> | null = null;
   return {
+    gmailAlerts: userId ? () => (reader ??= gmailAlertReader(db, userId)) : undefined,
     reserve: async (bucket) => {
       const limit = DAILY_LIMITS[bucket.split(":")[0]] ?? 100;
       const { data, error } = await db.rpc("reserve_provider_request", { p_bucket: bucket, p_limit: limit });
       if (error) throw new ProviderError("http", `Could not record API usage: ${error.message}`);
       return data === true;
     },
+  };
+}
+
+/** Gmail read access for LinkedIn alerts; a clear "skipped" reason when it isn't granted. */
+async function gmailAlertReader(db: Db, userId: string): Promise<GmailAlertReader> {
+  const conn = await getConnection(db, userId);
+  if (!conn) throw new ProviderError("not_configured", "Connect Gmail (Gmail page) and allow reading LinkedIn job alerts.");
+  if (!hasReadScope(conn.scope)) throw new ProviderError("not_configured", "Gmail is connected for drafts only. On the Gmail page, press \"Allow LinkedIn job alerts\".");
+  if (conn.last_error) throw new ProviderError("auth", conn.last_error);
+  let token: string;
+  try {
+    token = await getAccessToken(db, conn);
+  } catch (e) {
+    throw new ProviderError("auth", e instanceof Error ? e.message : "Gmail access failed. Connect Gmail again.");
+  }
+  return {
+    list: (q, max) => listMessageIds(token, q, max),
+    get: (id) => getMessageBodies(token, id),
   };
 }
 
@@ -194,6 +216,8 @@ export interface RunOptions {
   scheduledFor?: string;
   /** Monitoring interval, used to spread API quotas over the day (scheduled runs). */
   intervalMinutes?: number;
+  /** Vacancies posted longer ago than this are not saved (default 15). */
+  maxJobAgeDays?: number;
 }
 
 export async function runSources(opts: RunOptions): Promise<RunSummary> {
@@ -212,7 +236,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
   if (running?.length) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "Another search is still running. Try again in a minute." };
 
   const fetchable = opts.sources.filter((s) => s.enabled && s.provider_name !== "linkedin_post" && s.provider_name !== "saved_search");
-  if (fetchable.length === 0) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "No enabled sources to search. Add one on the Job Sources page." };
+  if (fetchable.length === 0) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "No sources yet: upload your CV and the app adds them by itself." };
 
   const { data: run, error: runErr } = await db
     .from("monitoring_runs")
@@ -235,7 +259,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
     .gte("started_at", new Date(new Date().toISOString().slice(0, 10)).toISOString());
   const rotation = Math.max(0, (runsToday ?? 1) - 1);
 
-  const ctx = quotaContext(db);
+  const ctx = quotaContext(db, userId);
   const index = await loadIndex(db, userId);
   const results: SourceRunResult[] = [];
   const goodMatches: { jobId: string; title: string; company: string | null; location: string | null; country: string | null; score: number }[] = [];
@@ -261,18 +285,22 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
       const { queries, skipped } = queriesFor(parsed.config, opts.keywordSets, rotation, perRun);
       if (queries.length === 0 && (parsed.config.provider === "jooble" || parsed.config.provider === "adzuna")) {
         result.status = "skipped";
-        result.error = "No keywords for this country. Add keywords on the Job Sources page.";
+        result.error = "No search titles yet: upload your CV and the app builds them by itself.";
         results.push(result);
         continue;
       }
       if (skipped) result.notes.push(`${skipped} more keyword${skipped === 1 ? "" : "s"} will be searched in the next runs (daily limits).`);
 
-      const found = await provider.searchJobs(queries, optionsFor(parsed.config));
+      const maxAge = opts.maxJobAgeDays ?? DEFAULT_MAX_JOB_AGE_DAYS;
+      const found = await provider.searchJobs(queries, { ...optionsFor(parsed.config), maxDaysOld: maxAge });
       result.requests = found.requestsMade;
       result.notes.push(...found.notes);
       result.found = found.jobs.length;
+      // Only recent vacancies are saved (Settings: "Only jobs posted in the last N days").
+      const fresh = found.jobs.filter((j) => isFreshPosting(j, maxAge));
+      if (fresh.length < found.jobs.length) result.notes.push(`${found.jobs.length - fresh.length} older than ${maxAge} days skipped.`);
 
-      for (const job of found.jobs) {
+      for (const job of fresh) {
         const hash = jobFingerprint(job);
         const dup = index.find(job, hash);
         if (dup) {
@@ -305,6 +333,14 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
       }
       await db.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5) } }).eq("id", source.id).eq("user_id", userId);
     } catch (e) {
+      if (e instanceof ProviderError && e.kind === "not_configured") {
+        // Waiting on a permission or setting, not a failure: no alerts, no error badge.
+        result.status = "skipped";
+        result.error = e.message;
+        await db.from("job_sources").update({ last_checked_at: now, last_error: null }).eq("id", source.id).eq("user_id", userId);
+        results.push(result);
+        continue;
+      }
       result.status = "failed";
       result.error = e instanceof Error ? e.message : "Unknown error";
       await db.from("job_sources").update({ last_error: result.error.slice(0, 500), last_checked_at: now }).eq("id", source.id).eq("user_id", userId);

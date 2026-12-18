@@ -81,6 +81,7 @@ export async function runUserSearch(db: Db, userId: string, profile: Profile, pr
     candidate: toCandidate(profile, prefs),
     minimumScore: prefs.minimum_match_score,
     trigger,
+    maxJobAgeDays: prefs.max_job_age_days,
   });
 }
 
