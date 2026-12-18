@@ -8,6 +8,7 @@ import { DEFAULT_PREFERENCES } from "@/lib/data";
 import { normaliseProfileRow, toCandidate, type Preferences } from "@/lib/profile";
 import { runSources } from "@/lib/sources/ingest";
 import { ensureAutopilot } from "@/lib/autopilot/setup";
+import { isOwnerEmail } from "@/lib/owner";
 import type { StoredSource } from "@/lib/sources/registry";
 import { isDue, slotStart } from "./schedule";
 
@@ -60,9 +61,14 @@ export async function collectForAllUsers(owner: Db, forUser: (userId: string) =>
         summary.results.push({ status: "not_due", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: "Not due yet." });
         continue;
       }
-      // Keep the CV keywords and automatic sources in place before searching.
+      // Personal app: only the owner's searches run.
       const { data: autoProfileRow } = await db.from("profiles").select("*").eq("id", userId).maybeSingle();
-      if (autoProfileRow) await ensureAutopilot(db, userId, normaliseProfileRow(autoProfileRow), prefs);
+      if (!autoProfileRow || !(await isOwnerEmail(autoProfileRow.email as string | null))) {
+        summary.results.push({ status: "skipped", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: "Not the app owner." });
+        continue;
+      }
+      // Keep the CV keywords and automatic sources in place before searching.
+      await ensureAutopilot(db, userId, normaliseProfileRow(autoProfileRow), prefs);
       const [{ data: profileRow, error: pErr }, { data: sources, error: sErr }, { data: sets, error: kErr }] = await Promise.all([
         db.from("profiles").select("*").eq("id", userId).maybeSingle(),
         db.from("job_sources").select("*").eq("user_id", userId).eq("enabled", true).order("created_at"),
