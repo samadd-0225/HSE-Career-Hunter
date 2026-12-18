@@ -50,14 +50,14 @@ function recentCounts(jobs: { discovered_at: string }[]) {
 }
 
 export default async function OverviewPage() {
-  const { supabase } = await requireUser();
+  const { db } = await requireUser();
   const [profile, prefs, jobs] = await Promise.all([getProfile(), getPreferences(), listJobs({ limit: 1000, sort: "newest" })]);
 
   const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }] = await Promise.all([
-    supabase.from("applications").select("status"),
-    supabase.from("monitoring_runs").select("started_at, completed_at, status, trigger").order("started_at", { ascending: false }).limit(20),
-    supabase.from("job_sources").select("display_name, enabled, last_success_at, last_error"),
-    supabase.from("candidate_documents").select("id", { count: "exact", head: true }),
+    db.from("applications").select("status"),
+    db.from("monitoring_runs").select("started_at, completed_at, status, trigger").order("started_at", { ascending: false }).limit(20),
+    db.from("job_sources").select("display_name, enabled, last_success_at, last_error"),
+    db.from("candidate_documents").select("id", { count: "exact", head: true }),
   ]);
 
   const recent = recentCounts(jobs);
@@ -66,7 +66,7 @@ export default async function OverviewPage() {
   const statusCount = (s: string[]) => (apps ?? []).filter((a) => s.includes(a.status)).length;
   const lastSuccess = (runs ?? []).find((r) => r.status === "succeeded" || r.status === "partial");
   const lastRun = (runs ?? [])[0];
-  const cronConfigured = Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 32 && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const cronConfigured = Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 32 && (process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL));
   const lastScheduled = (runs ?? []).find((r) => r.trigger === "scheduled");
   const nextCheck = !prefs.monitoring_enabled
     ? "Paused in Settings"

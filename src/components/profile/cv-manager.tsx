@@ -8,8 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { createClient } from "@/lib/supabase/client";
-import { applyParsedToProfile, deleteDocument, getDocumentUrl, registerDocument, setDefaultDocument, updateDocument } from "@/app/actions/documents";
+import { applyParsedToProfile, deleteDocument, getDocumentUrl, uploadDocument, setDefaultDocument, updateDocument } from "@/app/actions/documents";
 import type { ParsedCv } from "@/lib/cv/parse";
 import { formatDate } from "@/lib/format";
 
@@ -164,7 +163,7 @@ function DocRow({ doc, profileSkills, profileCerts }: { doc: CvDocument; profile
   );
 }
 
-export function CvManager({ userId, documents, profileSkills, profileCerts }: { userId: string; documents: CvDocument[]; profileSkills: string[]; profileCerts: string[] }) {
+export function CvManager({ documents, profileSkills, profileCerts }: { documents: CvDocument[]; profileSkills: string[]; profileCerts: string[] }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -174,18 +173,16 @@ export function CvManager({ userId, documents, profileSkills, profileCerts }: { 
 
   const upload = async () => {
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) return toast.error("File is larger than 10 MB.");
+    if (file.size > 4 * 1024 * 1024) return toast.error("File is larger than 4 MB.");
     const lower = file.name.toLowerCase();
     if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) return toast.error("Upload a PDF or Word (.docx) file.");
     setUploading(true);
     try {
-      const supabase = createClient();
-      const safeName = file.name.replace(/[^\w.\- ]+/g, "_").slice(-120);
-      const path = `${userId}/${crypto.randomUUID()}-${safeName}`;
-      const contentType = lower.endsWith(".pdf") ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-      const { error } = await supabase.storage.from("cv-documents").upload(path, file, { contentType, upsert: false });
-      if (error) throw new Error(error.message);
-      const res = await registerDocument({ storagePath: path, fileName: file.name.slice(0, 200), documentType: type as (typeof CV_TYPES)[number]["value"], versionLabel: label || undefined });
+      const form = new FormData();
+      form.set("file", file);
+      form.set("documentType", type);
+      if (label) form.set("versionLabel", label);
+      const res = await uploadDocument(form);
       if (!res.ok) throw new Error(res.error);
       toast.success(res.message ?? "Uploaded");
       setFile(null);
@@ -204,7 +201,7 @@ export function CvManager({ userId, documents, profileSkills, profileCerts }: { 
       <div className="glass space-y-4 p-5 sm:p-6">
         <div>
           <h2 className="text-lg">Upload a CV version</h2>
-          <p className="text-sm text-muted-foreground">PDF or Word (.docx), up to 10 MB. Files are stored privately; only you can open them.</p>
+          <p className="text-sm text-muted-foreground">PDF or Word (.docx), up to 4 MB. Files are stored privately; only you can open them.</p>
         </div>
         <div className="grid gap-3 md:grid-cols-[1.4fr_1fr_1fr_auto] md:items-end">
           <div className="space-y-1"><Label htmlFor="cv-file">File</Label><Input id="cv-file" ref={inputRef} type="file" accept={ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>

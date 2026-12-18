@@ -3,7 +3,7 @@
  * 30-minute slot. Called only by the protected cron endpoint.
  */
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Db } from "@/lib/db/query";
 import { DEFAULT_PREFERENCES } from "@/lib/data";
 import { normaliseProfileRow, toCandidate, type Preferences } from "@/lib/profile";
 import { runSources } from "@/lib/sources/ingest";
@@ -29,9 +29,14 @@ export interface CollectSummary {
   results: UserCollectResult[];
 }
 
-export async function collectForAllUsers(admin: SupabaseClient, now = new Date()): Promise<CollectSummary> {
+/**
+ * `owner` is used only to list who has monitoring switched on. Each user's
+ * collection then runs through `forUser(id)`, a connection limited by Row
+ * Level Security to that user's own rows.
+ */
+export async function collectForAllUsers(owner: Db, forUser: (userId: string) => Db, now = new Date()): Promise<CollectSummary> {
   const slot = slotStart(now).toISOString();
-  const { data: prefRows, error } = await admin.from("user_preferences").select("*").eq("monitoring_enabled", true);
+  const { data: prefRows, error } = await owner.from("user_preferences").select("*").eq("monitoring_enabled", true);
   if (error) throw new Error(`Could not load preferences: ${error.message}`);
 
   const summary: CollectSummary = { slot, users: prefRows?.length ?? 0, ran: 0, notDue: 0, errors: 0, results: [] };
@@ -39,7 +44,8 @@ export async function collectForAllUsers(admin: SupabaseClient, now = new Date()
     const userId = row.user_id as string;
     const prefs: Preferences = { ...DEFAULT_PREFERENCES, ...row };
     try {
-      const { data: last } = await admin
+      const db = forUser(userId);
+      const { data: last } = await db
         .from("monitoring_runs")
         .select("started_at")
         .eq("user_id", userId)
@@ -54,13 +60,13 @@ export async function collectForAllUsers(admin: SupabaseClient, now = new Date()
         continue;
       }
       const [{ data: profileRow, error: pErr }, { data: sources, error: sErr }, { data: sets, error: kErr }] = await Promise.all([
-        admin.from("profiles").select("*").eq("id", userId).maybeSingle(),
-        admin.from("job_sources").select("*").eq("user_id", userId).eq("enabled", true).order("created_at"),
-        admin.from("search_queries").select("keywords, countries, excluded_keywords").eq("user_id", userId).eq("enabled", true),
+        db.from("profiles").select("*").eq("id", userId).maybeSingle(),
+        db.from("job_sources").select("*").eq("user_id", userId).eq("enabled", true).order("created_at"),
+        db.from("search_queries").select("keywords, countries, excluded_keywords").eq("user_id", userId).eq("enabled", true),
       ]);
       if (pErr || sErr || kErr || !profileRow) throw new Error((pErr ?? sErr ?? kErr)?.message ?? "Profile not found.");
       const res = await runSources({
-        supabase: admin,
+        db,
         userId,
         sources: (sources ?? []) as StoredSource[],
         keywordSets: sets ?? [],
@@ -69,7 +75,6 @@ export async function collectForAllUsers(admin: SupabaseClient, now = new Date()
         trigger: "scheduled",
         scheduledFor: slot,
         intervalMinutes: prefs.monitoring_interval_minutes,
-        serviceRole: true,
       });
       if (res.runId) summary.ran++;
       summary.results.push({

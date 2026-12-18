@@ -6,7 +6,7 @@
  * duplicated call does not run the same slot twice.
  */
 import { collectForAllUsers, isAuthorisedCron } from "@/lib/monitoring/collector";
-import { createAdminClient, isServiceRoleConfigured } from "@/lib/supabase/admin";
+import { createOwnerDb, createUserDb, isDatabaseConfigured } from "@/lib/db/server";
 
 export const maxDuration = 300;
 
@@ -19,11 +19,11 @@ export async function POST(request: Request) {
   if (!isAuthorisedCron(request.headers.get("authorization"))) {
     return Response.json({ error: "Unauthorised." }, { status: 401, headers: noStore });
   }
-  if (!isServiceRoleConfigured()) {
-    return Response.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set on the server." }, { status: 503, headers: noStore });
+  if (!isDatabaseConfigured()) {
+    return Response.json({ error: "DATABASE_URL is not set on the server." }, { status: 503, headers: noStore });
   }
   try {
-    const summary = await collectForAllUsers(createAdminClient());
+    const summary = await collectForAllUsers(createOwnerDb(), createUserDb);
     // Counts only: no job titles, names or other personal data in the response or workflow logs.
     const body = {
       slot: summary.slot,

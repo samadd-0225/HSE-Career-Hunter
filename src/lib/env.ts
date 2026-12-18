@@ -6,8 +6,21 @@ import "server-only";
 
 const has = (name: string) => typeof process.env[name] === "string" && process.env[name]!.trim().length > 0;
 
-export function isSupabaseConfigured(): boolean {
-  return has("NEXT_PUBLIC_SUPABASE_URL") && has("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+export function isDatabaseConfigured(): boolean {
+  return has("DATABASE_URL_POOLED") || has("DATABASE_URL");
+}
+
+export function isAuthReady(): boolean {
+  return has("NEON_AUTH_BASE_URL") && (process.env.NEON_AUTH_COOKIE_SECRET?.trim().length ?? 0) >= 32;
+}
+
+export function isStorageConfigured(): boolean {
+  return has("AWS_ENDPOINT_URL_S3") && has("AWS_ACCESS_KEY_ID") && has("AWS_SECRET_ACCESS_KEY") && has("S3_BUCKET");
+}
+
+/** Database and sign-in are both needed before anyone can use the app. */
+export function isBackendConfigured(): boolean {
+  return isDatabaseConfigured() && isAuthReady();
 }
 
 export type IntegrationState = "connected" | "ready" | "configured" | "awaiting_configuration" | "not_built_yet" | "optional_off";
@@ -22,17 +35,35 @@ export interface IntegrationStatus {
 }
 
 export function integrationStatuses(): IntegrationStatus[] {
-  const supabase = isSupabaseConfigured();
-  const cronReady = (process.env.CRON_SECRET?.length ?? 0) >= 32 && has("SUPABASE_SERVICE_ROLE_KEY");
+  const db = isDatabaseConfigured();
+  const authReady = isAuthReady();
+  const storage = isStorageConfigured();
+  const cronReady = (process.env.CRON_SECRET?.length ?? 0) >= 32 && db;
   const joobleConfigured = has("JOOBLE_API_KEY") || has("JOOBLE_API_KEYS");
   return [
     {
-      key: "supabase",
-      name: "Supabase (database, auth, storage)",
-      state: supabase ? "connected" : "awaiting_configuration",
-      detail: supabase ? "URL and anon key are set. Sign-in works." : "Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY, then run the migrations.",
+      key: "database",
+      name: "Neon Postgres (database)",
+      state: db ? "connected" : "awaiting_configuration",
+      detail: db ? "Connection string is set. Each signed-in request runs with Row Level Security." : "Set DATABASE_URL_POOLED (and DATABASE_URL), then run npm run db:migrate.",
       phase: 1,
-      envVars: ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"],
+      envVars: ["DATABASE_URL_POOLED", "DATABASE_URL"],
+    },
+    {
+      key: "auth",
+      name: "Neon Auth (sign-in)",
+      state: authReady ? "connected" : "awaiting_configuration",
+      detail: authReady ? "Auth URL and cookie secret are set." : "Set NEON_AUTH_BASE_URL and NEON_AUTH_COOKIE_SECRET (32+ random characters).",
+      phase: 1,
+      envVars: ["NEON_AUTH_BASE_URL", "NEON_AUTH_COOKIE_SECRET"],
+    },
+    {
+      key: "storage",
+      name: "Neon Storage (CV files)",
+      state: storage ? "connected" : "awaiting_configuration",
+      detail: storage ? "Bucket and keys are set. CVs are private to you, up to 4 MB each." : "Set AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION and S3_BUCKET.",
+      phase: 1,
+      envVars: ["AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "S3_BUCKET"],
     },
     {
       key: "linkedin_post",
@@ -83,10 +114,10 @@ export function integrationStatuses(): IntegrationStatus[] {
       name: "GitHub Actions scheduler (every 30 min)",
       state: cronReady ? "configured" : "awaiting_configuration",
       detail: cronReady
-        ? "Endpoint secret and service key are set. Add APP_URL and the same CRON_SECRET as GitHub repository secrets; the Monitoring Centre shows each real run."
-        : "Set CRON_SECRET (32+ random characters) and SUPABASE_SERVICE_ROLE_KEY on the server, then add APP_URL and CRON_SECRET as GitHub repository secrets.",
+        ? "Endpoint secret and database are set. Add APP_URL and the same CRON_SECRET as GitHub repository secrets; the Monitoring Centre shows each real run."
+        : "Set CRON_SECRET (32+ random characters) on the server, then add APP_URL and CRON_SECRET as GitHub repository secrets.",
       phase: 3,
-      envVars: ["CRON_SECRET", "SUPABASE_SERVICE_ROLE_KEY"],
+      envVars: ["CRON_SECRET"],
     },
     {
       key: "gmail",

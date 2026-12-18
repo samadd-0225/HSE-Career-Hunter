@@ -26,11 +26,11 @@ function Fact({ label, value }: { label: string; value: string | null | undefine
 export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const { supabase } = await requireUser();
+  const { db } = await requireUser();
   const [{ data: job }, { data: match }, { data: contacts }, profile] = await Promise.all([
-    supabase.from("jobs").select("*").eq("id", id).maybeSingle<JobRow>(),
-    supabase.from("job_matches").select("*").eq("job_id", id).maybeSingle<MatchRow>(),
-    supabase.from("recruiter_contacts").select("*").eq("job_id", id),
+    db.from("jobs").select("*").eq("id", id).maybeSingle<JobRow>(),
+    db.from("job_matches").select("*").eq("job_id", id).maybeSingle<MatchRow>(),
+    db.from("recruiter_contacts").select("*").eq("job_id", id),
     getProfile(),
   ]);
   if (!job) notFound();

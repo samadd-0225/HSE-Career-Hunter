@@ -7,8 +7,8 @@ import { formatDate, safeHref } from "@/lib/format";
 export const metadata = { title: "Recruiters" };
 
 export default async function RecruitersPage() {
-  const { supabase } = await requireUser();
-  const { data, error } = await supabase
+  const { db } = await requireUser();
+  const { data, error } = await db
     .from("recruiter_contacts")
     .select("id, recruiter_name, company, email, phone, profile_url, source_url, source_description, verification_status, created_at, job_id, jobs(title)")
     .order("created_at", { ascending: false })

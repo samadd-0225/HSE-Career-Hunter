@@ -10,8 +10,8 @@ const STATUSES = ["discovered", "under_review", "shortlisted", "draft_prepared",
 const label = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 export default async function ApplicationsPage() {
-  const { supabase } = await requireUser();
-  const { data, error } = await supabase.from("applications").select("id, status, applied_at, follow_up_at, created_at, job_id, jobs(title, company)").order("updated_at", { ascending: false });
+  const { db } = await requireUser();
+  const { data, error } = await db.from("applications").select("id, status, applied_at, follow_up_at, created_at, job_id, jobs(title, company)").order("updated_at", { ascending: false });
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as unknown as { id: string; status: string; applied_at: string | null; follow_up_at: string | null; created_at: string; job_id: string; jobs: { title: string; company: string | null } | null }[];
   return (

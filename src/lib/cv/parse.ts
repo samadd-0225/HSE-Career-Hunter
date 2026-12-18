@@ -9,7 +9,8 @@ import { uniq } from "../matching/text";
 
 export const PDF_MIME = "application/pdf";
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-export const MAX_CV_BYTES = 10 * 1024 * 1024;
+// 4 MB: uploads go through a server action, and Vercel caps request bodies at 4.5 MB.
+export const MAX_CV_BYTES = 4 * 1024 * 1024;
 const MAX_TEXT = 60_000;
 
 export interface ParsedCv {

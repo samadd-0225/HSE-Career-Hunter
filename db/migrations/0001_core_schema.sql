@@ -15,10 +15,10 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- profiles: one row per auth user
+-- profiles: one row per Neon Auth user
 -- ---------------------------------------------------------------------------
 create table public.profiles (
-  id uuid primary key references auth.users (id) on delete cascade,
+  id uuid primary key references neon_auth."user" (id) on delete cascade,
   full_name text,
   email text,
   phone text,
@@ -357,28 +357,5 @@ create table public.user_preferences (
 create trigger user_preferences_updated_at before update on public.user_preferences
   for each row execute function public.set_updated_at();
 
--- ---------------------------------------------------------------------------
--- New auth user -> profile + preferences rows
--- ---------------------------------------------------------------------------
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  insert into public.profiles (id, email, full_name)
-  values (new.id, new.email, nullif(new.raw_user_meta_data ->> 'full_name', ''))
-  on conflict (id) do nothing;
-
-  insert into public.user_preferences (user_id)
-  values (new.id)
-  on conflict (user_id) do nothing;
-
-  return new;
-end;
-$$;
-
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function public.handle_new_user();
+-- Profiles and preferences are created by the app on first sign-in
+-- (Neon Auth manages neon_auth."user"; the app does not add triggers to it).

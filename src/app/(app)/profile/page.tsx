@@ -8,9 +8,9 @@ import { profileCompleteness } from "@/lib/profile";
 export const metadata = { title: "My CV & Profile" };
 
 export default async function ProfilePage() {
-  const { supabase, user } = await requireUser();
+  const { db } = await requireUser();
   const profile = await getProfile();
-  const { data: docs, error } = await supabase
+  const { data: docs, error } = await db
     .from("candidate_documents")
     .select("id, file_name, document_type, version_label, file_size, parse_status, parse_error, parsed_content, is_default, verified, created_at")
     .order("created_at", { ascending: false });
@@ -36,7 +36,6 @@ export default async function ProfilePage() {
       <section id="cvs" className="scroll-mt-24 space-y-4">
         <h2 className="title-gradient text-2xl">CV versions</h2>
         <CvManager
-          userId={user.id}
           documents={(docs ?? []) as CvDocument[]}
           profileSkills={[...profile.skills, ...profile.experience_areas]}
           profileCerts={profile.certifications.map((c) => c.name)}

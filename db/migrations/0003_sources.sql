@@ -22,13 +22,12 @@ create table public.provider_usage (
 );
 
 alter table public.provider_usage enable row level security;
-revoke all on public.provider_usage from anon;
-create policy provider_usage_select on public.provider_usage for select to authenticated
-  using (user_id = (select auth.uid()));
-create policy provider_usage_insert on public.provider_usage for insert to authenticated
-  with check (user_id = (select auth.uid()));
-create policy provider_usage_update on public.provider_usage for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy provider_usage_select on public.provider_usage for select to app_user
+  using (user_id = (select app.current_user_id()));
+create policy provider_usage_insert on public.provider_usage for insert to app_user
+  with check (user_id = (select app.current_user_id()));
+create policy provider_usage_update on public.provider_usage for update to app_user
+  using (user_id = (select app.current_user_id())) with check (user_id = (select app.current_user_id()));
 
 -- Atomically counts one request if the bucket is under its daily limit.
 -- Returns false (and counts nothing) once the limit is reached.
@@ -39,7 +38,7 @@ security invoker
 set search_path = ''
 as $$
 declare
-  v_uid uuid := (select auth.uid());
+  v_uid uuid := (select app.current_user_id());
   v_count integer;
 begin
   if v_uid is null then
@@ -58,5 +57,5 @@ begin
 end;
 $$;
 
-revoke all on function public.reserve_provider_request(text, integer) from public, anon;
-grant execute on function public.reserve_provider_request(text, integer) to authenticated;
+revoke all on function public.reserve_provider_request(text, integer) from public;
+grant execute on function public.reserve_provider_request(text, integer) to app_user;
