@@ -108,6 +108,9 @@ const prefsSchema = z.object({
   monitoring_enabled: z.boolean(),
   monitoring_interval_minutes: z.union([z.literal(30), z.literal(60), z.literal(120), z.literal(240), z.literal(720), z.literal(1440)]),
   max_job_age_days: z.number().int().min(1).max(60),
+  hide_restricted_jobs: z.boolean(),
+  only_jobs_with_email: z.boolean(),
+  excluded_title_terms: z.array(z.string().trim().min(2).max(80)).max(60),
 });
 
 export async function savePreferences(input: z.input<typeof prefsSchema>): Promise<ActionResult> {

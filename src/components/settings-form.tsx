@@ -27,6 +27,9 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
   const [monitoring, setMonitoring] = useState(prefs.monitoring_enabled);
   const [interval, setIntervalMinutes] = useState(INTERVALS.includes(prefs.monitoring_interval_minutes as Interval) ? (prefs.monitoring_interval_minutes as Interval) : 30);
   const [maxAge, setMaxAge] = useState(prefs.max_job_age_days ?? 15);
+  const [hideRestricted, setHideRestricted] = useState(prefs.hide_restricted_jobs ?? true);
+  const [onlyEmail, setOnlyEmail] = useState(prefs.only_jobs_with_email ?? true);
+  const [excludedTitles, setExcludedTitles] = useState((prefs.excluded_title_terms ?? []).join("\n"));
   const [pending, start] = useTransition();
 
   return (
@@ -35,7 +38,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes, monitoring_enabled: monitoring, monitoring_interval_minutes: interval, max_job_age_days: maxAge });
+          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes, monitoring_enabled: monitoring, monitoring_interval_minutes: interval, max_job_age_days: maxAge, hide_restricted_jobs: hideRestricted, only_jobs_with_email: onlyEmail, excluded_title_terms: lines(excludedTitles) });
           if (res.ok) toast.success(res.message ?? "Saved");
           else toast.error(res.error);
           router.refresh();
@@ -68,6 +71,23 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
           {[7, 10, 15, 30].map((d) => <option key={d} value={d}>{d} days</option>)}
         </select>
         <p className="text-xs text-muted-foreground">Older vacancies are not fetched and are hidden from your lists. Jobs whose source gives no posting date count from the day the app found them.</p>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="excluded-titles">Hide job titles containing</Label>
+        <Textarea id="excluded-titles" rows={5} value={excludedTitles} onChange={(e) => setExcludedTitles(e.target.value)} />
+        <p className="text-xs text-muted-foreground">One per line, for example HSE Manager. Jobs in your excluded countries are hidden too (United Kingdom also hides London and England).</p>
+      </div>
+      <div className="space-y-2">
+        <label className="flex items-center gap-3 text-sm">
+          <Switch id="hide-restricted" checked={hideRestricted} onCheckedChange={setHideRestricted} />
+          Hide jobs not open to my nationality or region
+        </label>
+        <p className="pl-12 text-xs text-muted-foreground">Hides adverts that say, for example, &quot;Saudi nationals only&quot;, &quot;locals only&quot;, &quot;must already be in the UAE&quot; or that your nationality is not accepted. Uses the nationality on My CV &amp; Profile (or your country if it is empty).</p>
+        <label className="flex items-center gap-3 text-sm">
+          <Switch id="only-email" checked={onlyEmail} onCheckedChange={setOnlyEmail} />
+          Only show jobs with an email address to apply to
+        </label>
+        <p className="pl-12 text-xs text-muted-foreground">Hides jobs where the advert gives no email (for example, apply-on-website or LinkedIn jobs). Each list shows how many were hidden, with a link to see them.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
         <label className="flex items-center gap-3 text-sm">

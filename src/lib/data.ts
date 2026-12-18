@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth/server";
 import { isBackendConfigured } from "@/lib/env";
 import { isOwnerEmail } from "@/lib/owner";
 import { isRecent } from "@/lib/freshness";
+import { applyEmail, hasExcludedTitle, inExcludedCountry, nationalityCountry, regionBlock } from "@/lib/jobs/availability";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
 
 /**
@@ -76,6 +77,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   gmail_connected: false,
   automation_mode: "draft_only",
   max_job_age_days: 15,
+  hide_restricted_jobs: true,
+  only_jobs_with_email: true,
+  excluded_title_terms: [],
 };
 
 export const getPreferences = cache(async (): Promise<Preferences> => {
@@ -146,31 +150,62 @@ export interface MatchRow {
   updated_at: string;
 }
 
-export type JobWithMatch = JobRow & { match: MatchRow | null };
+export type JobWithMatch = JobRow & {
+  match: MatchRow | null;
+  /** Email address to apply to (advert or saved contact), when one is stated. */
+  apply_email?: string | null;
+  /** Why the advert is not open to the owner (nationality/region), when it says so. */
+  region_block?: string | null;
+};
 
 export function effectiveScore(m: MatchRow | null): number | null {
   if (!m) return null;
   return m.manual_score ?? m.score;
 }
 
+export interface ListJobsOptions {
+  minScore?: number | null;
+  limit?: number;
+  sort?: "score" | "newest";
+  includeOld?: boolean;
+  /** Show jobs the owner's filters would hide (Settings: nationality/region, email to apply). */
+  showRestricted?: boolean;
+  showNoEmail?: boolean;
+}
+
+export interface JobListResult {
+  jobs: JobWithMatch[];
+  /** Jobs hidden by each owner filter (after the age and score filters). */
+  hiddenRestricted: number;
+  hiddenNoEmail: number;
+  nationality: string | null;
+}
+
 /**
  * Jobs with their match, best score first. The score filter runs on the
  * server and uses the effective score (your manual correction wins).
  */
-export async function listJobs(opts: { minScore?: number | null; limit?: number; sort?: "score" | "newest"; includeOld?: boolean } = {}): Promise<JobWithMatch[]> {
+export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobListResult> {
   const { db } = await requireUser();
-  const maxAge = opts.includeOld ? null : (await getPreferences()).max_job_age_days;
-  const { data, error } = await db
-    .from("jobs")
-    .select("*, job_matches(*)")
-    .eq("is_demo", false)
-    .order("discovered_at", { ascending: false })
-    .limit(1000);
+  const prefs = await getPreferences();
+  const maxAge = opts.includeOld ? null : prefs.max_job_age_days;
+  const [{ data, error }, { data: contacts, error: cErr }, profile] = await Promise.all([
+    db.from("jobs").select("*, job_matches(*)").eq("is_demo", false).order("discovered_at", { ascending: false }).limit(1000),
+    db.from("recruiter_contacts").select("job_id, email").limit(5000),
+    getProfile(),
+  ]);
   if (error) throw new Error(`Could not load jobs: ${error.message}`);
+  if (cErr) throw new Error(`Could not load recruiter contacts: ${cErr.message}`);
+  const emailsByJob = new Map<string, string[]>();
+  for (const c of (contacts ?? []) as { job_id: string | null; email: string | null }[]) {
+    if (c.job_id && c.email) emailsByJob.set(c.job_id, [...(emailsByJob.get(c.job_id) ?? []), c.email]);
+  }
+  const who = { nationality: profile.nationality ?? null, country: profile.country ?? null };
   let rows: JobWithMatch[] = (data ?? []).map((row) => {
     const { job_matches, ...job } = row as JobRow & { job_matches: MatchRow[] | MatchRow | null };
     const match = Array.isArray(job_matches) ? (job_matches[0] ?? null) : job_matches;
-    return { ...(job as JobRow), match };
+    const j = job as JobRow;
+    return { ...j, match, apply_email: applyEmail(j, emailsByJob.get(j.id)), region_block: regionBlock(j, who) };
   });
   if (maxAge !== null) {
     const now = Date.now();
@@ -180,8 +215,26 @@ export async function listJobs(opts: { minScore?: number | null; limit?: number;
     const min = opts.minScore;
     rows = rows.filter((r) => (effectiveScore(r.match) ?? -1) >= min);
   }
+  // Titles and countries the owner never wants (Settings).
+  rows = rows.filter((r) => !hasExcludedTitle(r.title, prefs.excluded_title_terms ?? []) && !inExcludedCountry(r, prefs.excluded_countries ?? []));
+  let hiddenRestricted = 0;
+  let hiddenNoEmail = 0;
+  if (prefs.hide_restricted_jobs && !opts.showRestricted) {
+    const before = rows.length;
+    rows = rows.filter((r) => !r.region_block);
+    hiddenRestricted = before - rows.length;
+  }
+  if (prefs.only_jobs_with_email && !opts.showNoEmail) {
+    const before = rows.length;
+    rows = rows.filter((r) => !!r.apply_email);
+    hiddenNoEmail = before - rows.length;
+  }
   if ((opts.sort ?? "score") === "score") {
     rows.sort((a, b) => (effectiveScore(b.match) ?? -1) - (effectiveScore(a.match) ?? -1) || b.discovered_at.localeCompare(a.discovered_at));
   }
-  return rows.slice(0, opts.limit ?? 200);
+  return { jobs: rows.slice(0, opts.limit ?? 200), hiddenRestricted, hiddenNoEmail, nationality: nationalityCountry(who.nationality) ?? nationalityCountry(who.country) };
+}
+
+export async function listJobs(opts: ListJobsOptions = {}): Promise<JobWithMatch[]> {
+  return (await listJobsDetailed(opts)).jobs;
 }
