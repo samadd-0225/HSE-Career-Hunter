@@ -137,4 +137,33 @@ do $$ begin
   end;
 end $$;
 reset role;
+
+-- Phase 3: the service-role-only quota function
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111', false);
+do $$ begin
+  begin
+    perform public.reserve_provider_request_for('22222222-2222-2222-2222-222222222222', 'jooble:ae', 100);
+    raise exception 'a user must not reserve requests for another user';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+set role service_role;
+do $$ begin
+  assert public.reserve_provider_request_for('22222222-2222-2222-2222-222222222222', 'adzuna', 1) = true, 'service role reserves for a user';
+  assert public.reserve_provider_request_for('22222222-2222-2222-2222-222222222222', 'adzuna', 1) = false, 'service role respects the limit';
+end $$;
+reset role;
+do $$ begin
+  assert (select monitoring_enabled from public.user_preferences limit 1) = true, 'monitoring on by default';
+  insert into public.monitoring_runs (user_id, trigger, idempotency_key, scheduled_for)
+    values ('11111111-1111-1111-1111-111111111111','scheduled','scheduled:2026-12-18T10:30:00.000Z','2026-12-18T10:30:00Z');
+  begin
+    insert into public.monitoring_runs (user_id, trigger, idempotency_key)
+      values ('11111111-1111-1111-1111-111111111111','scheduled','scheduled:2026-12-18T10:30:00.000Z');
+    raise exception 'the same slot must not run twice';
+  exception when unique_violation then null;
+  end;
+end $$;
 select 'ALL RLS TESTS PASSED' as result;

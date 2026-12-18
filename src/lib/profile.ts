@@ -62,6 +62,7 @@ export interface Preferences {
   excluded_countries: string[];
   monitoring_interval_minutes: number;
   email_notifications: boolean;
+  monitoring_enabled: boolean;
   gmail_connected: boolean;
   automation_mode: string;
 }

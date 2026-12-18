@@ -41,6 +41,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   excluded_countries: [],
   monitoring_interval_minutes: 30,
   email_notifications: false,
+  monitoring_enabled: true,
   gmail_connected: false,
   automation_mode: "draft_only",
 };

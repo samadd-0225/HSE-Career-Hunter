@@ -11,6 +11,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { savePreferences } from "@/app/actions/profile";
 import type { Preferences } from "@/lib/profile";
 
+const INTERVALS = [30, 60, 120, 240, 720, 1440] as const;
+type Interval = (typeof INTERVALS)[number];
+const INTERVAL_LABEL: Record<Interval, string> = { 30: "Every 30 minutes", 60: "Every hour", 120: "Every 2 hours", 240: "Every 4 hours", 720: "Twice a day", 1440: "Once a day" };
+
 const lines = (v: string) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 
 export function SettingsForm({ prefs }: { prefs: Preferences }) {
@@ -20,6 +24,8 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
   const [preferred, setPreferred] = useState(prefs.preferred_countries.join("\n"));
   const [excluded, setExcluded] = useState(prefs.excluded_countries.join("\n"));
   const [emailNotes, setEmailNotes] = useState(prefs.email_notifications);
+  const [monitoring, setMonitoring] = useState(prefs.monitoring_enabled);
+  const [interval, setIntervalMinutes] = useState(INTERVALS.includes(prefs.monitoring_interval_minutes as Interval) ? (prefs.monitoring_interval_minutes as Interval) : 30);
   const [pending, start] = useTransition();
 
   return (
@@ -28,7 +34,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes });
+          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes, monitoring_enabled: monitoring, monitoring_interval_minutes: interval });
           if (res.ok) toast.success(res.message ?? "Saved");
           else toast.error(res.error);
           router.refresh();
@@ -53,6 +59,29 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
         <div className="space-y-2">
           <Label htmlFor="excluded">Excluded countries</Label>
           <Textarea id="excluded" rows={10} value={excluded} onChange={(e) => setExcluded(e.target.value)} />
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
+        <label className="flex items-center gap-3 text-sm">
+          <Switch checked={monitoring} onCheckedChange={setMonitoring} />
+          Scheduled job monitoring
+        </label>
+        <div className="flex items-center gap-2 text-sm">
+          <Label htmlFor="interval" className="sr-only">Check for new jobs</Label>
+          <select
+            id="interval"
+            disabled={!monitoring}
+            value={interval}
+            onChange={(e) => setIntervalMinutes(Number(e.target.value) as Interval)}
+            className="h-10 rounded-xl border border-input bg-white/80 px-3 text-sm disabled:opacity-50"
+          >
+            {INTERVALS.map((i) => (
+              <option key={i} value={i}>
+                {INTERVAL_LABEL[i]}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-muted-foreground">Jooble and Adzuna searches are spread over the day to stay inside their daily limits.</span>
         </div>
       </div>
       <label className="flex items-center gap-3 text-sm">

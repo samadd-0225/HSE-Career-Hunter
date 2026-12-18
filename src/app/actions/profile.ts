@@ -105,6 +105,8 @@ const prefsSchema = z.object({
   preferred_countries: z.array(z.string().trim().min(2).max(80)).max(60),
   excluded_countries: z.array(z.string().trim().min(2).max(80)).max(60),
   email_notifications: z.boolean(),
+  monitoring_enabled: z.boolean(),
+  monitoring_interval_minutes: z.union([z.literal(30), z.literal(60), z.literal(120), z.literal(240), z.literal(720), z.literal(1440)]),
 });
 
 export async function savePreferences(input: z.input<typeof prefsSchema>): Promise<ActionResult> {
