@@ -87,6 +87,7 @@ export async function collectForAllUsers(owner: Db, forUser: (userId: string) =>
         trigger: "scheduled",
         scheduledFor: slot,
         intervalMinutes: prefs.monitoring_interval_minutes,
+        maxJobAgeDays: prefs.max_job_age_days,
       });
       if (res.runId) summary.ran++;
       summary.results.push({

@@ -23,6 +23,8 @@ export interface SearchOptions {
   /** Max pages to fetch per query (APIs only). */
   maxPages: number;
   resultsPerPage: number;
+  /** Ask APIs that support it for jobs posted within this many days only. */
+  maxDaysOld?: number;
 }
 
 export interface NormalisedJob {

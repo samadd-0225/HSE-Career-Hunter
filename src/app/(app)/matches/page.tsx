@@ -25,7 +25,7 @@ export default async function MatchesPage({ searchParams }: PageProps<"/matches"
       <JobList
         jobs={jobs}
         emptyTitle={all.length ? "No jobs match these filters" : `No jobs at ${min}% or above yet`}
-        emptyBody={<>Paste LinkedIn vacancy posts in <Link className="font-bold text-cyan-ink" href="/discover">Discover Jobs</Link>. Lower-scoring jobs are kept in <Link className="font-bold text-cyan-ink" href="/opportunities">All Opportunities</Link>.</>}
+        emptyBody={<>The app searches every 30 minutes for jobs posted in the last {prefs.max_job_age_days} days and shows strong matches here. Lower-scoring jobs are kept in <Link className="font-bold text-cyan-ink" href="/opportunities">All Opportunities</Link>.</>}
       />
     </div>
   );

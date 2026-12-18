@@ -10,7 +10,16 @@ The look follows the candidate's portfolio site: Plus Jakarta Sans, a light back
 
 ## Autopilot (personal, zero-setup)
 
-This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting env) names who may have an account; without it the first account ever created is the owner and sign-up closes. Once the owner uploads a CV, the app fills the profile from it, builds the search titles ("From your CV"), adds the job sources that need no input (Jooble for keyed countries, Adzuna for the best-ranked covered country, and checked Gulf employers on Workable, see `src/lib/autopilot/plan.ts`), and starts a first search. The scheduler keeps it all in place every 30 minutes. `AUTOPILOT_DISABLED=true` switches this off.
+This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting env) names who may have an account; without it the first account ever created is the owner and sign-up closes. Once the owner uploads a CV, the app fills the profile from it, builds the search titles ("From your CV"), adds the job sources that need no input (Jooble for keyed countries, Adzuna for the best-ranked covered country, checked Gulf employers and agencies on Workable and Recruitee, and LinkedIn job-alert emails, see `src/lib/autopilot/plan.ts`), and starts a first search. Manual source forms are still there under "Advanced" on Job Sources, but nothing needs them.
+
+**Fresh jobs only.** Only vacancies posted in the last `max_job_age_days` (Settings, default 15, 1 to 60) are saved and shown. Adzuna is asked for `max_days_old` and sorted by date; every other source is filtered on its posting date (or its last-updated date when that is all it gives). Older jobs already saved stay in the database but are hidden from every list.
+
+**LinkedIn, without scraping.** LinkedIn doesn't allow apps to read its site, so the app never opens, scrapes or logs in to linkedin.com. Instead:
+- The owner turns on LinkedIn job alerts (LinkedIn emails new jobs daily), and on Job Sources or Gmail presses **Allow LinkedIn job alerts**. That re-runs the Google consent asking for `gmail.compose` plus `gmail.readonly`.
+- Each run, the "LinkedIn (job alerts in Gmail)" source searches Gmail for `from:(jobalerts-noreply@linkedin.com OR jobs-noreply@linkedin.com) newer_than:<N>d` (25 emails at most) and reads the title, company, location and job link from each alert (`src/lib/linkedin/alerts.ts`). No other email is read. Jobs are de-duplicated by LinkedIn job id; the description stays empty because the alert doesn't carry it.
+- Without the read permission the source is "skipped" with a note, never an error.
+- Job Sources also lists one-click LinkedIn searches (CV titles x preferred countries, past week, newest first) to open in your own browser.
+- The alert parser was written from LinkedIn's documented alert layout (title linked to `/jobs/view/<id>`, then company and location) and tested on synthetic emails; if LinkedIn changes the layout, the run notes say "alert emails had no jobs the app could read". The scheduler keeps it all in place every 30 minutes. `AUTOPILOT_DISABLED=true` switches this off.
 
 | Phase | What | State |
 |---|---|---|
@@ -20,7 +29,7 @@ This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting 
 | 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Done (filters, 70% focus, autopilot search titles) |
 | 5 | Recruiter discovery: contacts stated in adverts, recruitment addresses on employers' own careers pages, each with its source | **Done** |
 | 6 | Application writer: cover letter, email, LinkedIn message, CV choice; edit, regenerate, save | **Done** |
-| 7 | Gmail drafts (gmail.compose only, never sends) | **Done** (needs the Google client in the host env) |
+| 7 | Gmail drafts (gmail.compose, never sends; optional gmail.readonly for LinkedIn alerts) | **Done** (needs the Google client in the host env) |
 | 8 | Tracking and notifications | **Done** (in-app alerts; email alerts deliberately off) |
 | 9 | Production readiness: tests, failure handling, RLS, mobile, docs | **Done** |
 
@@ -101,10 +110,11 @@ npm run dev               # http://localhost:3000
 
 1. In [Google Cloud console](https://console.cloud.google.com/), create a project (or pick one) and enable the **Gmail API** (APIs & Services > Library).
 2. Google Auth platform > **Branding**: app name, your email as support and developer contact. **Audience**: User type **External**, keep it in **Testing**, and add your Gmail address under **Test users**.
-3. **Data Access** > Add or remove scopes: add `https://www.googleapis.com/auth/gmail.compose`.
+3. **Data Access** > Add or remove scopes: add `https://www.googleapis.com/auth/gmail.compose`, and for LinkedIn job alerts also `https://www.googleapis.com/auth/gmail.readonly`.
 4. **Clients** > Create client > **Web application**. Authorised redirect URI: `https://<your-site>/api/gmail/callback` (for this deployment `https://hse-career-hunter.vercel.app/api/gmail/callback`; for local use also `http://localhost:3000/api/gmail/callback`).
 5. Put the client id and secret in the host's environment as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (never in the repo or chat) and redeploy. `GOOGLE_REDIRECT_URI` is optional; it defaults to the site's own `/api/gmail/callback`.
 6. In the app: Gmail Integration > Connect Gmail. Google shows "Google hasn't verified this app" for apps in Testing: choose Continue, and tick the drafts permission.
+7. For LinkedIn jobs: press **Allow LinkedIn job alerts** (Job Sources or Gmail page) and tick "Read your email messages" as well.
 
 While the Google app is in **Testing**, Google expires the refresh token after 7 days, so the Gmail page asks you to connect again about once a week. Publishing the app removes that limit, but `gmail.compose` is a restricted scope that needs Google's verification for public apps; for a personal app, reconnecting weekly is the simpler route.
 
@@ -142,7 +152,7 @@ Coverage by area (Phase 9):
 | Duplicate detection | Job de-duplication order, pasted-post fingerprints, one Gmail draft per application, alerts once per dedupe key |
 | Empty states | A fresh account on every page |
 
-Job source providers are tested against a stubbed `fetch` with payloads shaped like the documented and live responses. To run the app end to end against a local mock of every source, set `ALLOW_SOURCE_BASE_URL_OVERRIDE=true` together with `GREENHOUSE_BASE_URL`, `LEVER_BASE_URL`, `JOOBLE_BASE_URL` and `ADZUNA_BASE_URL`. This also allows `http://` and local addresses, so **never set it in production**.
+Job source providers are tested against a stubbed `fetch` with payloads shaped like the documented and live responses. To run the app end to end against a local mock of every source, set `ALLOW_SOURCE_BASE_URL_OVERRIDE=true` together with `GREENHOUSE_BASE_URL`, `LEVER_BASE_URL`, `WORKABLE_BASE_URL`, `RECRUITEE_BASE_URL`, `JOOBLE_BASE_URL` and `ADZUNA_BASE_URL`. This also allows `http://` and local addresses, so **never set it in production**.
 
 ## Project layout
 

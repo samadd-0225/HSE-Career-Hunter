@@ -42,7 +42,7 @@ describe("autoSources", () => {
   it("picks the best-ranked Adzuna country and the curated Gulf boards", () => {
     const p = autoSources(prefs, { joobleRegions: [], adzunaConfigured: true, adzunaCountries: { gb: "United Kingdom", au: "Australia" } });
     expect(p.sources.filter((s) => s.provider === "adzuna")).toEqual([{ provider: "adzuna", country: "gb" }]);
-    expect(p.sources.filter((s) => s.provider === "workable").length).toBe(CURATED_BOARDS.length);
+    expect(p.sources.filter((s) => s.provider === "workable" || s.provider === "recruitee").length).toBe(CURATED_BOARDS.length);
   });
   it("every curated board passes source validation", () => {
     for (const b of CURATED_BOARDS) expect(sourceConfigSchema.safeParse(b.config).success).toBe(true);

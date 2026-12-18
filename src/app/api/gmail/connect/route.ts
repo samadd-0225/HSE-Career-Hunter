@@ -1,6 +1,7 @@
 /**
  * Starts the Gmail connection: sends the signed-in owner to Google's consent
- * screen asking only for gmail.compose (create drafts).
+ * screen asking for gmail.compose (create drafts), plus gmail.readonly when
+ * the user chose "Allow LinkedIn job alerts" (?alerts=1).
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/data";
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
   let url: string;
   const state = newState(user.id);
   try {
-    url = buildAuthUrl(googleConfig(request.nextUrl.origin), state, user.email);
+    url = buildAuthUrl(googleConfig(request.nextUrl.origin), state, user.email, { readAlerts: request.nextUrl.searchParams.get("alerts") === "1" });
   } catch (e) {
     const msg = e instanceof GoogleOAuthError ? e.message : "Could not start the Gmail connection.";
     return NextResponse.redirect(new URL(`/gmail?error=${encodeURIComponent(msg)}`, request.nextUrl.origin));

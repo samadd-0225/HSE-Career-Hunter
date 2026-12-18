@@ -96,6 +96,11 @@ export class AdzunaProvider implements JobSourceProvider {
     for (const q of queries) {
       const params: Record<string, string> = { what: q.keyword, results_per_page: String(Math.min(50, options.resultsPerPage)) };
       if (q.location) params.where = q.location;
+      // Newest first, and only recent adverts when a limit is set.
+      if (options.maxDaysOld) {
+        params.max_days_old = String(options.maxDaysOld);
+        params.sort_by = "date";
+      }
       if (q.excluded?.length) params.what_exclude = q.excluded.join(" ");
       for (let page = 1; page <= options.maxPages; page++) {
         let res: AdzunaResponse;

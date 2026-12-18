@@ -7,6 +7,8 @@ import { formatDateTime, safeHref } from "@/lib/format";
 import { AUTO_KEYWORD_SET_NAME } from "@/lib/autopilot/plan";
 import { ADZUNA_COUNTRIES, ADZUNA_DAILY_LIMIT } from "@/lib/sources/providers/adzuna";
 import { JOOBLE_DAILY_LIMIT, joobleRegions } from "@/lib/sources/providers/jooble";
+import { LinkedInPanel } from "@/components/linkedin/linkedin-panel";
+import { gmailStatus } from "@/lib/gmail/client";
 
 export const metadata = { title: "Job Sources" };
 
@@ -20,8 +22,9 @@ const TYPE_LABEL: Record<string, string> = {
 };
 
 export default async function SourcesPage() {
-  const { db } = await requireUser();
+  const { db, user } = await requireUser();
   const prefs = await getPreferences();
+  const gmail = await gmailStatus(db, user.id);
   const today = new Date().toISOString().slice(0, 10);
   const [{ data: sources, error }, { data: keywordSets, error: kErr }, { data: usage }] = await Promise.all([
     db.from("job_sources").select("*").order("created_at"),
@@ -43,7 +46,7 @@ export default async function SourcesPage() {
       <PageHeader
         eyebrow="Job sources"
         title="Where jobs come from"
-        description="Set up automatically from your CV: the search titles and sources below were added by the app, and it searches them every 30 minutes. Adding more is optional. Each source runs on its own, so one failing source never stops the others. LinkedIn and Indeed are never scraped."
+        description={`Nothing to set up: the app built these sources and search titles from your CV and searches them every 30 minutes, keeping only jobs posted in the last ${prefs.max_job_age_days} days. Each source runs on its own, so one failing source never stops the others.`}
       />
 
       <section className="glass space-y-3 p-5 sm:p-6">
@@ -59,10 +62,16 @@ export default async function SourcesPage() {
         )}
       </section>
 
+      <LinkedInPanel
+        gmail={gmail}
+        keywords={(keywordSets ?? []).filter((k) => k.enabled !== false).flatMap((k) => (k.keywords as string[]) ?? [])}
+        countries={prefs.preferred_countries}
+      />
+
       <section className="glass p-5 sm:p-6">
         <h2 className="mb-3 text-lg">Your sources</h2>
         {(sources ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No sources yet. Add a company job board, a feed or an API source below.</p>
+          <p className="text-sm text-muted-foreground">No sources yet. Upload your CV on My CV &amp; Profile and the app adds them by itself.</p>
         ) : (
           <ul className="divide-y divide-border text-sm">
             {(sources ?? []).map((s) => {
@@ -94,10 +103,6 @@ export default async function SourcesPage() {
         )}
       </section>
 
-      <section className="glass p-5 sm:p-6">
-        <h2 className="mb-3 text-lg">Add a source (optional)</h2>
-        <AddSourceForm joobleRegions={regions} adzunaCountries={ADZUNA_COUNTRIES} />
-      </section>
 
       <section className="glass space-y-4 p-5 sm:p-6">
         <div>
@@ -131,8 +136,16 @@ export default async function SourcesPage() {
             ))}
           </ul>
         )}
-        <KeywordForm countries={prefs.preferred_countries} />
       </section>
+
+      <details className="glass p-5 sm:p-6" data-testid="advanced-sources">
+        <summary className="cursor-pointer text-lg font-extrabold text-navy-deep">Advanced: add your own sources or titles (optional, not needed)</summary>
+        <p className="mt-2 text-sm text-muted-foreground">Everything above runs by itself. Use this only if you know a company job board or feed you want added.</p>
+        <div className="mt-4 space-y-6">
+          <AddSourceForm joobleRegions={regions} adzunaCountries={ADZUNA_COUNTRIES} />
+          <KeywordForm countries={prefs.preferred_countries} />
+        </div>
+      </details>
 
       <section className="glass p-5 sm:p-6">
         <h2 className="mb-2 text-lg">Integrations</h2>
