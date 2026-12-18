@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ExternalLink, MapPin, CalendarDays, Building2, Home, Banknote, Send, FileText } from "lucide-react";
+import { ExternalLink, MapPin, CalendarDays, Building2, Home, Banknote, Send, FileText, Mail, Ban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ClassificationPill, EligibilityPill, ScoreRing } from "./score";
 import { RescoreButton } from "./rescore-button";
@@ -18,6 +18,8 @@ export function JobCard({ job }: { job: JobWithMatch }) {
           <EligibilityPill status={job.match?.eligibility_status} />
           <span className="pill-grey">{job.source_name}</span>
           {job.match?.manual_score != null && <span className="pill-grey">Your score</span>}
+          {job.apply_email && <span className="pill-teal inline-flex items-center gap-1" data-testid="email-pill"><Mail className="size-3" />Email to apply</span>}
+          {job.region_block && <span className="pill-red inline-flex items-center gap-1" title={job.region_block}><Ban className="size-3" />Not open to you</span>}
         </div>
         <h3 className="text-lg leading-snug">
           <Link href={`/jobs/${job.id}`} className="hover:text-cyan-ink hover:underline">{job.title}</Link>
@@ -30,6 +32,7 @@ export function JobCard({ job }: { job: JobWithMatch }) {
           {job.accommodation && <span className="flex items-center gap-1"><Home className="size-3.5" />Accommodation stated</span>}
           {job.application_method && <span className="flex items-center gap-1"><Send className="size-3.5" />{job.application_method}</span>}
         </div>
+        {job.region_block && <p className="text-sm text-red-700">{job.region_block}</p>}
         {job.match?.recommended_action && <p className="text-sm text-ink/80">{job.match.recommended_action}</p>}
       </div>
       <div className="flex shrink-0 flex-row flex-wrap gap-2 sm:w-44 sm:flex-col">

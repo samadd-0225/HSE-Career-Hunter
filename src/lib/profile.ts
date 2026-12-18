@@ -67,6 +67,9 @@ export interface Preferences {
   automation_mode: string;
   /** Jobs posted longer ago than this are not fetched or shown (default 15). */
   max_job_age_days: number;
+  hide_restricted_jobs: boolean;
+  only_jobs_with_email: boolean;
+  excluded_title_terms: string[];
 }
 
 export const DEFAULT_PORTFOLIO_URL = "https://abdul-samad-ehs-portfolio.vercel.app/";

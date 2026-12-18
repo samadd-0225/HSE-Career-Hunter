@@ -12,6 +12,8 @@ export interface JobFilters {
   eligibility?: string;
   arrangement?: string;
   accommodation?: string;
+  restricted?: string;
+  noemail?: string;
 }
 
 export function applyFilters(jobs: JobWithMatch[], f: JobFilters): JobWithMatch[] {
@@ -59,6 +61,32 @@ export function FilterBar({ jobs, filters, basePath, extra }: { jobs: JobWithMat
       <Button type="submit" size="sm">Apply</Button>
       <Button type="button" size="sm" variant="ghost" asChild><Link href={basePath + (extra ? "?" + new URLSearchParams(extra).toString() : "")}>Reset</Link></Button>
     </form>
+  );
+}
+
+/**
+ * Says how many jobs the owner's Settings filters hid, with links to show them.
+ * `params` are the page's current query parameters.
+ */
+export function HiddenNote({ basePath, params, hiddenRestricted, hiddenNoEmail, showingRestricted, showingNoEmail, nationality }: { basePath: string; params: Record<string, string>; hiddenRestricted: number; hiddenNoEmail: number; showingRestricted: boolean; showingNoEmail: boolean; nationality: string }) {
+  const link = (key: string, on: boolean) => {
+    const p = new URLSearchParams(params);
+    if (on) p.set(key, "1");
+    else p.delete(key);
+    const q = p.toString();
+    return q ? `${basePath}?${q}` : basePath;
+  };
+  const parts: React.ReactNode[] = [];
+  if (hiddenRestricted > 0) parts.push(<span key="r">{hiddenRestricted} not open to {nationality} candidates hidden (<Link className="font-bold text-cyan-ink hover:underline" href={link("restricted", true)}>show</Link>)</span>);
+  if (showingRestricted) parts.push(<span key="r2">Showing jobs not open to {nationality} candidates (<Link className="font-bold text-cyan-ink hover:underline" href={link("restricted", false)}>hide</Link>)</span>);
+  if (hiddenNoEmail > 0) parts.push(<span key="e">{hiddenNoEmail} without an email to apply hidden (<Link className="font-bold text-cyan-ink hover:underline" href={link("noemail", true)}>show</Link>)</span>);
+  if (showingNoEmail) parts.push(<span key="e2">Showing jobs without an email to apply (<Link className="font-bold text-cyan-ink hover:underline" href={link("noemail", false)}>hide</Link>)</span>);
+  if (parts.length === 0) return null;
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 rounded-2xl border border-border bg-white/70 px-4 py-2 text-xs text-muted-foreground" data-testid="hidden-note">
+      {parts}
+      <Link className="font-bold text-cyan-ink hover:underline" href="/settings">Change in Settings</Link>
+    </p>
   );
 }
 
