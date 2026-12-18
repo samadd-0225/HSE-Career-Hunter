@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { Activity, ArrowRight, Briefcase, CheckCircle2, ClipboardList, Clock, FileCheck2, Mail, Sparkles, Star, TriangleAlert, UserRound } from "lucide-react";
+import { Activity, ArrowRight, Bell, Briefcase, CheckCircle2, ClipboardList, Clock, FileCheck2, Mail, Sparkles, Star, TriangleAlert, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader, EmptyState } from "@/components/shared/page-header";
 import { JobCard } from "@/components/jobs/job-card";
 import { after } from "next/server";
 import { DEFAULT_PREFERENCES, effectiveScore, listJobs, requireUser } from "@/lib/data";
 import { runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
+import { runReminders } from "@/lib/notifications/reminders";
 import { integrationStatuses } from "@/lib/env";
 import { profileCompleteness } from "@/lib/profile";
 import { formatDateTime } from "@/lib/format";
@@ -59,11 +60,14 @@ export default async function OverviewPage() {
   if (auto.needsFirstSearch) after(() => runSearchOnce(db, user.id, profile, prefs).then(() => undefined, () => undefined));
   const jobs = await listJobs({ limit: 1000, sort: "newest" });
 
-  const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }] = await Promise.all([
+  // Closing dates and follow-ups become alerts (each once).
+  const reminderError = await runReminders(db, user.id, prefs.minimum_match_score);
+  const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }, { data: alerts }] = await Promise.all([
     db.from("applications").select("status"),
     db.from("monitoring_runs").select("started_at, completed_at, status, trigger").order("started_at", { ascending: false }).limit(20),
     db.from("job_sources").select("display_name, enabled, last_success_at, last_error"),
     db.from("candidate_documents").select("id", { count: "exact", head: true }),
+    db.from("notifications").select("id, title, message, related_job_id, created_at").is("read_at", null).order("created_at", { ascending: false }).limit(5),
   ]);
 
   const recent = recentCounts(jobs);
@@ -126,6 +130,24 @@ export default async function OverviewPage() {
         </div>
       )}
 
+      {reminderError && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{reminderError}</p>}
+      {(alerts ?? []).length > 0 && (
+        <section className="glass space-y-2 p-5" aria-labelledby="alerts-heading">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="alerts-heading" className="flex items-center gap-2 text-lg"><Bell className="size-5 text-cyan-ink" />Needs your attention</h2>
+            <Link href="/notifications" className="text-sm font-bold text-cyan-ink hover:underline">All alerts</Link>
+          </div>
+          <ul className="divide-y divide-border text-sm">
+            {(alerts ?? []).map((a) => (
+              <li key={a.id as string} className="py-2">
+                {a.related_job_id ? <Link href={`/jobs/${a.related_job_id}`} className="font-bold text-navy-deep hover:underline">{a.title as string}</Link> : <span className="font-bold text-navy-deep">{a.title as string}</span>}
+                {a.message ? <span className="text-muted-foreground"> · {a.message as string}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Stat label="Jobs discovered" value={jobs.length} icon={Briefcase} />
         <Stat label="New in last 24 h" value={recent.day} icon={Clock} tone="cyan" hint={`${recent.week} in the last 7 days`} />
@@ -137,7 +159,7 @@ export default async function OverviewPage() {
         <Stat label="CV versions" value={docCount ?? 0} icon={Mail} tone="yellow" />
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr] [&>*]:min-w-0">
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xl">Best opportunities</h2>

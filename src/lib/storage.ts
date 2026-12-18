@@ -49,3 +49,13 @@ export async function signedDownloadUrl(key: string, fileName: string, seconds =
     { expiresIn: seconds },
   );
 }
+
+/** Reads a stored file (for attaching a CV to a Gmail draft). */
+export async function getFile(key: string, maxBytes = 5 * 1024 * 1024): Promise<Uint8Array> {
+  checkKey(key);
+  const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+  if (!res.Body) throw new Error("The stored file is empty.");
+  const bytes = await res.Body.transformToByteArray();
+  if (bytes.byteLength > maxBytes) throw new Error("The stored file is too large to attach.");
+  return bytes;
+}

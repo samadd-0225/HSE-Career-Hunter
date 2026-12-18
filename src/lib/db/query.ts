@@ -40,7 +40,7 @@ export interface Relation {
 export const RELATIONS: Record<string, Relation> = {
   "applications.jobs": { kind: "one", table: "jobs", localColumn: "job_id", foreignColumn: "id" },
   "recruiter_contacts.jobs": { kind: "one", table: "jobs", localColumn: "job_id", foreignColumn: "id" },
-  "email_drafts.jobs": { kind: "one", table: "jobs", localColumn: "job_id", foreignColumn: "id" },
+  "email_drafts.applications": { kind: "one", table: "applications", localColumn: "application_id", foreignColumn: "id" },
   "job_matches.jobs": { kind: "one", table: "jobs", localColumn: "job_id", foreignColumn: "id" },
   "jobs.job_matches": { kind: "many", table: "job_matches", localColumn: "id", foreignColumn: "job_id" },
 };

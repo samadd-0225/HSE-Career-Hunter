@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
-import { PageHeader, PhaseNotice } from "@/components/shared/page-header";
+import { PageHeader } from "@/components/shared/page-header";
 import { LinkedInPostTool } from "@/components/jobs/linkedin-post-tool";
 import { requireUser } from "@/lib/data";
 
@@ -21,9 +22,9 @@ export default async function DiscoverPage() {
         </p>
       </div>
       <LinkedInPostTool />
-      <PhaseNotice phase={2}>
-        Automatic discovery from Jooble, Adzuna, Greenhouse, Lever, RSS feeds and company career pages is built in Phase 2. Those jobs will appear here and be scored the same way.
-      </PhaseNotice>
+      <p className="text-sm text-muted-foreground">
+        Jobs from the automatic searches (built from your CV) are in <Link href="/matches" className="font-bold text-cyan-ink hover:underline">Best Matches</Link> and <Link href="/opportunities" className="font-bold text-cyan-ink hover:underline">All Opportunities</Link>, scored the same way.
+      </p>
     </div>
   );
 }

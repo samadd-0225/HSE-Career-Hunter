@@ -14,6 +14,7 @@ import { JOOBLE_DAILY_LIMIT } from "./providers/jooble";
 import { DuplicateIndex, jobFingerprint, type ExistingJobKey, type ProvenanceEntry } from "./dedupe";
 import { parseStoredConfig, providerFor, type SourceConfig, type StoredSource } from "./registry";
 import { countryNameFromCode } from "./text";
+import { notify, sameCountry, type NewNotification } from "@/lib/notifications/notify";
 import { discoverContacts } from "@/lib/recruiters/discover";
 import { ProviderError, type NormalisedJob, type SearchOptions, type SearchQuery } from "./types";
 import type { ProviderContext } from "./common";
@@ -237,7 +238,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
   const ctx = quotaContext(db);
   const index = await loadIndex(db, userId);
   const results: SourceRunResult[] = [];
-  const goodMatches: { jobId: string; title: string; company: string | null; location: string | null; score: number }[] = [];
+  const goodMatches: { jobId: string; title: string; company: string | null; location: string | null; country: string | null; score: number }[] = [];
 
   for (const source of fetchable) {
     const result: SourceRunResult = { source_id: source.id, name: source.display_name, status: "ok", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: null, notes: [] };
@@ -300,7 +301,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
         if (mErr) throw new Error(`Saved "${job.title}" but not its match score: ${mErr.message}`);
         index.add({ id: inserted.id, source_name: job.sourceName, source_job_id: job.sourceJobId, canonical_url: row.canonical_url, company: job.company, title: job.title, location: job.location, content_hash: row.content_hash, sources: row.sources });
         result.new_jobs++;
-        if (match.score >= opts.minimumScore) goodMatches.push({ jobId: inserted.id, title: job.title, company: job.company, location: job.location ?? job.country, score: match.score });
+        if (match.score >= opts.minimumScore) goodMatches.push({ jobId: inserted.id, title: job.title, company: job.company, location: job.location ?? job.country, country: job.country ?? null, score: match.score });
       }
       await db.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5) } }).eq("id", source.id).eq("user_id", userId);
     } catch (e) {
@@ -330,18 +331,24 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
     .eq("user_id", userId);
 
   // One in-app notification per new job at or above the user's minimum (deduplicated per job).
-  if (goodMatches.length) {
-    const rows = goodMatches.slice(0, 50).map((m) => ({
-      user_id: userId,
-      title: `New ${m.score}% match: ${m.title}`.slice(0, 200),
+  // Jobs in a preferred country say so in the title; the key stays per job, so there is one alert per job.
+  const alerts: NewNotification[] = goodMatches.slice(0, 50).map((m) => {
+    const target = sameCountry(m.country, opts.candidate.preferredCountries);
+    return {
+      title: target ? `New ${m.score}% match in ${target}: ${m.title}` : `New ${m.score}% match: ${m.title}`,
       message: [m.company, m.location].filter(Boolean).join(" · ") || null,
-      notification_type: "new_match",
-      related_job_id: m.jobId,
-      dedupe_key: `new_match:${m.jobId}`,
-    }));
-    const { error: nErr } = await db.from("notifications").upsert(rows, { onConflict: "user_id,dedupe_key", ignoreDuplicates: true });
-    if (nErr) results.push({ source_id: "notifications", name: "Notifications", status: "failed", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: `Could not save notifications: ${nErr.message}`, notes: [] });
+      type: target ? "new_match_target_country" : "new_match",
+      jobId: m.jobId,
+      dedupeKey: `new_match:${m.jobId}`,
+    };
+  });
+  // Failed sources: at most one alert per source per day.
+  const day = new Date().toISOString().slice(0, 10);
+  for (const r of results.filter((x) => x.status === "failed")) {
+    alerts.push({ title: `Job search problem: ${r.name}`, message: r.error ?? "The source failed.", type: "monitoring_failed", dedupeKey: `source_failed:${r.source_id}:${day}` });
   }
+  const nErr = await notify(db, userId, alerts);
+  if (nErr) results.push({ source_id: "notifications", name: "Notifications", status: "failed", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: nErr, notes: [] });
   const newAboveMinimum = goodMatches.length;
 
   // Phase 5: contact details stated in the new adverts, and recruitment addresses on employers' own pages.

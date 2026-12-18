@@ -122,8 +122,10 @@ export function integrationStatuses(): IntegrationStatus[] {
     {
       key: "gmail",
       name: "Gmail (drafts only)",
-      state: has("GOOGLE_CLIENT_ID") && has("GOOGLE_CLIENT_SECRET") ? "configured" : "not_built_yet",
-      detail: "OAuth with the gmail.compose scope is built in Phase 7. Until then, copy the email text from each job.",
+      state: has("GOOGLE_CLIENT_ID") && has("GOOGLE_CLIENT_SECRET") ? "configured" : "awaiting_configuration",
+      detail: has("GOOGLE_CLIENT_ID") && has("GOOGLE_CLIENT_SECRET")
+        ? "Google client is set. Connect Gmail on the Gmail page; the app only creates drafts (gmail.compose) and never sends."
+        : "Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (Google Cloud OAuth web client) in Vercel. Until then, copy or download the email text.",
       phase: 7,
       envVars: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"],
     },
