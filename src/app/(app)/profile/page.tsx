@@ -32,13 +32,12 @@ export default async function ProfilePage() {
           {completeness.missing.length > 0 && <p className="mt-2 text-xs text-muted-foreground">Still to add: {completeness.missing.join(", ")}.</p>}
         </div>
       </div>
-      <ProfileForm profile={profile} />
+      {/* Re-mount when the profile changes (for example after a CV fills it), so the form shows the saved values. */}
+      <ProfileForm key={profile.updated_at} profile={profile} />
       <section id="cvs" className="scroll-mt-24 space-y-4">
         <h2 className="title-gradient text-2xl">CV versions</h2>
         <CvManager
           documents={(docs ?? []) as CvDocument[]}
-          profileSkills={[...profile.skills, ...profile.experience_areas]}
-          profileCerts={profile.certifications.map((c) => c.name)}
         />
       </section>
     </div>

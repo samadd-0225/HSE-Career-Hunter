@@ -186,7 +186,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         <Button type="button" variant="outline" size="sm" onClick={() => set("education", [...p.education, { degree: "", field: null, institution: null, year: null }])}><Plus />Add education</Button>
       </Section>
 
-      <Section title="Employment history" description="Add dates from your CV. Nothing is filled in for you.">
+      <Section title="Employment history" description="Filled from your CV when it states roles and dates. Check them and add anything it missed.">
         {p.experience.map((e, i) => (
           <div key={i} className="space-y-2 rounded-xl border border-border p-3">
             <div className="grid gap-2 sm:grid-cols-[1fr_1fr_110px_110px_auto]">
