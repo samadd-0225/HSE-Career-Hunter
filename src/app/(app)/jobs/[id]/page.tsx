@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ClassificationPill, EligibilityPill, ScoreRing } from "@/components/jobs/score";
 import { RescoreButton } from "@/components/jobs/rescore-button";
 import { StatusIcon } from "@/components/jobs/linkedin-post-tool";
-import { CopyButton, DeleteJobButton, DownloadEmailButton, FeedbackForm } from "@/components/jobs/job-detail-client";
+import { CheckEmployerButton, CopyButton, DeleteJobButton, DownloadEmailButton, FeedbackForm } from "@/components/jobs/job-detail-client";
 import { PhaseNotice } from "@/components/shared/page-header";
 import { effectiveScore, getProfile, requireUser, type JobRow, type MatchRow } from "@/lib/data";
 import { buildApplicationEmail } from "@/lib/application/email";
@@ -171,14 +171,24 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
             ) : (
               (contacts ?? []).map((c) => (
                 <div key={c.id} className="space-y-1.5 rounded-xl border border-border p-3 text-sm">
-                  {c.recruiter_name && <p className="flex items-center gap-2 font-bold"><UserRound className="size-4" />{c.recruiter_name}</p>}
-                  {c.email && <p className="flex items-center gap-2"><Mail className="size-4" />{c.email} <CopyButton text={c.email} label="Copy" what="Email" /></p>}
-                  {c.phone && <p className="flex items-center gap-2"><Phone className="size-4" />{c.phone} <CopyButton text={c.phone} label="Copy" what="Phone number" /></p>}
+                  {c.recruiter_name && <p className="flex items-center gap-2 font-bold"><UserRound className="size-4" />{c.recruiter_name}{c.designation ? <span className="font-normal text-muted-foreground">· {c.designation}</span> : null}</p>}
+                  {!c.recruiter_name && c.contact_kind === "employer_recruitment" && <p className="flex items-center gap-2 font-bold"><Building2 className="size-4" />Employer recruitment contact</p>}
+                  {c.email && <p className="flex flex-wrap items-center gap-2"><Mail className="size-4" />{c.email} <CopyButton text={c.email} label="Copy" what="Email" /></p>}
+                  {c.phone && <p className="flex flex-wrap items-center gap-2"><Phone className="size-4" />{c.phone} <CopyButton text={c.phone} label="Copy" what="Phone number" /></p>}
                   {safeHref(c.profile_url) && <a className="flex items-center gap-2 font-bold text-cyan-ink hover:underline" href={safeHref(c.profile_url)!} target="_blank" rel="noopener noreferrer nofollow"><ExternalLink className="size-4" />Open profile</a>}
-                  <p className="text-xs text-muted-foreground">Source: {c.source_description}{c.verification_status === "from_job_advert" ? " (taken from the advert, not independently verified)" : ""}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Source: {safeHref(c.source_url) ? <a className="underline" href={safeHref(c.source_url)!} target="_blank" rel="noopener noreferrer nofollow">{c.source_description}</a> : c.source_description}
+                    {c.verification_status === "from_job_advert" ? " (taken from the advert, not independently verified)" : c.verification_status === "verified" && c.verified_at ? ` · verified ${formatDate(c.verified_at)}` : ""}
+                  </p>
                 </div>
               ))
             )}
+            <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+              {safeHref(job.employer_careers_url) && (
+                <Button asChild size="sm" variant="outline"><a href={safeHref(job.employer_careers_url)!} target="_blank" rel="noopener noreferrer nofollow"><Building2 />Open employer careers page</a></Button>
+              )}
+              {job.employer_careers_url && <CheckEmployerButton jobId={job.id} />}
+            </div>
           </section>
 
           {match && (

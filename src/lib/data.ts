@@ -121,6 +121,7 @@ export interface JobRow {
   status: string;
   is_demo: boolean;
   raw_data: Record<string, unknown> | null;
+  employer_careers_url?: string | null;
 }
 
 export interface MatchRow {

@@ -3,11 +3,12 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Copy, Loader2, Save, Trash2, Download } from "lucide-react";
+import { Copy, Loader2, Save, Search, Trash2, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { deleteJob, saveMatchFeedback } from "@/app/actions/jobs";
+import { checkEmployerContacts } from "@/app/actions/recruiters";
 
 export function CopyButton({ text, label, what }: { text: string; label: string; what: string }) {
   return (
@@ -92,5 +93,27 @@ export function DeleteJobButton({ jobId }: { jobId: string }) {
       })}>{pending ? <Loader2 className="animate-spin" /> : <Trash2 />}Remove</Button>
       <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
     </div>
+  );
+}
+
+export function CheckEmployerButton({ jobId }: { jobId: string }) {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={pending}
+      onClick={() =>
+        start(async () => {
+          const r = await checkEmployerContacts(jobId);
+          if (r.ok) toast.success(r.message ?? "Checked.");
+          else toast.error(r.error);
+          router.refresh();
+        })
+      }
+    >
+      {pending ? <Loader2 className="animate-spin" /> : <Search />}Check employer careers page
+    </Button>
   );
 }
