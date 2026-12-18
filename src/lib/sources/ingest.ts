@@ -14,6 +14,7 @@ import { JOOBLE_DAILY_LIMIT } from "./providers/jooble";
 import { DuplicateIndex, jobFingerprint, type ExistingJobKey, type ProvenanceEntry } from "./dedupe";
 import { parseStoredConfig, providerFor, type SourceConfig, type StoredSource } from "./registry";
 import { countryNameFromCode } from "./text";
+import { discoverContacts } from "@/lib/recruiters/discover";
 import { ProviderError, type NormalisedJob, type SearchOptions, type SearchQuery } from "./types";
 import type { ProviderContext } from "./common";
 
@@ -282,7 +283,11 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
         const match = scoreJob({ title: job.title, description: job.description, company: job.company, country: job.country, workArrangement: job.workArrangement }, opts.candidate);
         // A genuinely different vacancy can share text with another (same source, different id):
         // keep it, but without the unique fingerprint/URL so the database accepts it.
-        const row = jobRow(userId, source.id, job, index.hashTaken(hash) ? null : hash, index.urlTaken(canonical) ? null : canonical, match, now);
+        const row = {
+          ...jobRow(userId, source.id, job, index.hashTaken(hash) ? null : hash, index.urlTaken(canonical) ? null : canonical, match, now),
+          // The employer's own recruitment page: its ATS board or career page (Phase 5).
+          employer_careers_url: provider.sourceKind === "ats" || provider.sourceKind === "career_page" ? provider.getSourceUrl() : null,
+        };
         const { data: inserted, error } = await db.from("jobs").insert(row).select("id").single();
         if (error) {
           if (error.code === "23505") {
@@ -338,6 +343,13 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
     if (nErr) results.push({ source_id: "notifications", name: "Notifications", status: "failed", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: `Could not save notifications: ${nErr.message}`, notes: [] });
   }
   const newAboveMinimum = goodMatches.length;
+
+  // Phase 5: contact details stated in the new adverts, and recruitment addresses on employers' own pages.
+  try {
+    await discoverContacts(db, userId, { pageChecks: goodMatches.map((m) => m.jobId).slice(0, 3) });
+  } catch (e) {
+    results.push({ source_id: "contacts", name: "Recruiter contacts", status: "failed", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: e instanceof Error ? e.message.slice(0, 300) : "Contact discovery failed.", notes: [] });
+  }
 
   const message =
     status === "failed"

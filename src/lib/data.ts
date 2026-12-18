@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { createUserDb } from "@/lib/db/server";
 import { getSessionUser } from "@/lib/auth/server";
 import { isBackendConfigured } from "@/lib/env";
+import { isOwnerEmail } from "@/lib/owner";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
 
 /**
@@ -17,6 +18,8 @@ export const requireUser = cache(async () => {
   if (!isBackendConfigured()) redirect("/setup");
   const user = await getSessionUser();
   if (!user) redirect("/login");
+  // Personal app: anyone other than the owner is turned away.
+  if (!(await isOwnerEmail(user.email))) redirect("/login?error=private");
   const db = createUserDb(user.id);
   await ensureUserRows(db, user);
   return { db, user };
@@ -118,6 +121,7 @@ export interface JobRow {
   status: string;
   is_demo: boolean;
   raw_data: Record<string, unknown> | null;
+  employer_careers_url?: string | null;
 }
 
 export interface MatchRow {

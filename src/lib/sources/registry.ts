@@ -10,6 +10,7 @@ import { BOARD_TOKEN_RE, GreenhouseProvider } from "./providers/greenhouse";
 import { JoobleProvider } from "./providers/jooble";
 import { LEVER_SITE_RE, LeverProvider } from "./providers/lever";
 import { RssProvider } from "./providers/rss";
+import { WORKABLE_ACCOUNT_RE, WorkableProvider } from "./providers/workable";
 import { validatePublicUrl } from "./http";
 import type { ProviderContext } from "./common";
 import type { JobSourceProvider } from "./types";
@@ -29,6 +30,7 @@ export const sourceConfigSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("adzuna"), country: z.string().trim().toLowerCase().refine((c) => c in ADZUNA_COUNTRIES, "Adzuna does not cover that country.") }),
   z.object({ provider: z.literal("greenhouse"), board_token: z.string().trim().regex(BOARD_TOKEN_RE, "Board tokens are letters, numbers, - and _ (from boards.greenhouse.io/<token>)."), company }),
   z.object({ provider: z.literal("lever"), site: z.string().trim().regex(LEVER_SITE_RE, "Use the site name from jobs.lever.co/<site>."), region: z.enum(["global", "eu"]).default("global"), company }),
+  z.object({ provider: z.literal("workable"), account: z.string().trim().regex(WORKABLE_ACCOUNT_RE, "Use the account name from apply.workable.com/<account>."), company }),
   z.object({ provider: z.literal("rss"), url: publicUrl, label: z.string().trim().max(120).optional() }),
   z.object({ provider: z.literal("career_page"), url: publicUrl, company }),
   z.object({ provider: z.literal("saved_search"), url: publicUrl, site: z.enum(["linkedin", "indeed", "other"]), label: z.string().trim().max(120).optional() }),
@@ -41,6 +43,7 @@ export const SOURCE_TYPE_FOR: Record<SourceConfig["provider"], string> = {
   adzuna: "api",
   greenhouse: "ats",
   lever: "ats",
+  workable: "ats",
   rss: "rss",
   career_page: "career_page",
   saved_search: "saved_search",
@@ -56,6 +59,8 @@ export function displayNameFor(c: SourceConfig): string {
       return `Greenhouse: ${c.company ?? c.board_token}`;
     case "lever":
       return `Lever: ${c.company ?? c.site}${c.region === "eu" ? " (EU)" : ""}`;
+    case "workable":
+      return `Workable: ${c.company ?? c.account}`;
     case "rss":
       return `Feed: ${c.label || new URL(c.url).hostname}`.slice(0, 120);
     case "career_page":
@@ -91,6 +96,8 @@ export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSour
       return new GreenhouseProvider(config.board_token, config.company ?? null);
     case "lever":
       return new LeverProvider(config.site, config.region, config.company ?? null);
+    case "workable":
+      return new WorkableProvider(config.account, config.company ?? null);
     case "rss":
       return new RssProvider(config.url, config.label ?? null);
     case "career_page":

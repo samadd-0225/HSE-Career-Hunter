@@ -41,10 +41,11 @@ function useAction() {
   return { pending, run };
 }
 
-type Kind = "greenhouse" | "lever" | "rss" | "career_page" | "saved_search" | "jooble" | "adzuna";
+type Kind = "greenhouse" | "lever" | "workable" | "rss" | "career_page" | "saved_search" | "jooble" | "adzuna";
 
 const KIND_HELP: Record<Kind, string> = {
   greenhouse: "Public job board. The token is the last part of the company's boards.greenhouse.io/<token> or job-boards.greenhouse.io/<token> address.",
+  workable: "Public job list. The account is the last part of the company's apply.workable.com/<account> address.",
   lever: "Public postings. The site name is the last part of jobs.lever.co/<site>. Pick EU if the address is jobs.eu.lever.co.",
   rss: "Any RSS or Atom job feed (https only).",
   career_page: "A company careers page. It is read only if it publishes structured job data (schema.org JobPosting) and robots.txt allows it.",
@@ -86,6 +87,7 @@ export function AddSourceForm({ joobleRegions, adzunaCountries }: { joobleRegion
           >
             <option value="greenhouse">Greenhouse job board</option>
             <option value="lever">Lever job site</option>
+            <option value="workable">Workable job list</option>
             <option value="rss">RSS / Atom feed</option>
             <option value="career_page">Company career page</option>
             <option value="jooble">Jooble (API)</option>
@@ -114,6 +116,12 @@ export function AddSourceForm({ joobleRegions, adzunaCountries }: { joobleRegion
               </select>
             </div>
             <Field id="lv-company" label="Company name (optional)" value={form.company} onChange={set("company")} />
+          </>
+        )}
+        {kind === "workable" && (
+          <>
+            <Field id="wk-account" label="Account" value={form.account} onChange={set("account")} placeholder="e.g. companyname" required />
+            <Field id="wk-company" label="Company name (optional)" value={form.company} onChange={set("company")} />
           </>
         )}
         {kind === "rss" && (

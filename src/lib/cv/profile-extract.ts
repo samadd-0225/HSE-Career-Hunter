@@ -1,8 +1,9 @@
 /**
  * Turns CV text into candidate-profile fields. Only what the CV actually
  * states is returned: a field the CV doesn't contain stays null or empty,
- * and nothing is calculated or guessed (for example, total years of
- * experience is taken only from an explicit "N years of experience").
+ * and nothing is guessed. Total years of experience is taken from an
+ * explicit "N years of experience"; separately, hse_years_from_dates adds up
+ * the CV's own dated HSE/EHS roles (nothing is assumed for undated roles).
  */
 import { CERTIFICATIONS, INDUSTRY_BUCKETS, SKILL_CONCEPTS } from "../matching/taxonomy";
 import { detectCertificationIds, detectConcepts } from "../matching/requirements";
@@ -23,6 +24,8 @@ export interface CvProfile {
   linkedin_url: string | null;
   portfolio_url: string | null;
   total_experience_years: number | null;
+  /** Sum of the dated HSE/EHS/safety/environment roles, in years (1 decimal, rounded down). */
+  hse_years_from_dates: number | null;
   skills: string[];
   experience_areas: string[];
   sectors: string[];
@@ -35,9 +38,9 @@ type Section = "header" | "summary" | "experience" | "education" | "certificatio
 
 const HEADINGS: [Section, RegExp][] = [
   ["summary", /^(?:professional |career |personal |executive )?(?:summary|profile|objective|career objective|about(?: me)?|statement|overview)$/],
-  ["experience", /^(?:professional |work |employment |career |relevant |industry )?(?:experience|history|employment|work history|employment history|experience history)$/],
+  ["experience", /^(?:(?:additional|other|previous|further) )?(?:professional |work |employment |career |relevant |industry )?(?:experience|history|employment|work history|employment history|experience history)$/],
   ["education", /^(?:education|academic(?: background| qualifications?| record)?|educational (?:background|qualifications?)|education (?:and|&) (?:training|qualifications))$/],
-  ["certifications", /^(?:certifications?|certificates?|licen[cs]es?(?: (?:and|&) certifications?)?|certifications? (?:and|&) (?:training|licen[cs]es?|courses)|professional (?:certifications?|qualifications?|training|development)|training(?: (?:and|&) (?:certifications?|courses))?|courses|hse (?:certifications?|training))$/],
+  ["certifications", /^(?:certifications?|certificates?|licen[cs]es?(?: (?:and|&) certifications?)?|certifications? (?:and|&) (?:training|licen[cs]es?|courses|professional development)|professional (?:certifications?|qualifications?|training|development)|training(?: (?:and|&) (?:certifications?|courses))?|courses|hse (?:certifications?|training))$/],
   ["skills", /^(?:(?:key|core|technical|professional|hse|relevant) )?(?:skills|competenc(?:ies|e)|expertise|strengths)(?: (?:and|&) (?:competencies|expertise|tools))?$|^areas of expertise$/],
   ["other", /^(?:languages?|projects?|key projects|references?|achievements?|awards?|interests|hobbies|personal (?:details|information|data)|contact(?: details| information)?|publications?|volunteer(?:ing)?(?: experience)?|declaration|memberships?|professional memberships?|activities|extra[- ]curricular(?: activities)?)$/],
 ];
@@ -58,7 +61,8 @@ const stripBullet = (l: string) => l.replace(BULLET, "").trim();
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 function headingOf(line: string): Section | null {
-  const l = line.replace(/[:：|]+\s*$/, "").replace(/\s+/g, " ").trim().toLowerCase();
+  // "ADDITIONAL EXPERIENCE (FREELANCE & SECONDARY)" -> "additional experience"
+  const l = line.replace(/[:：|]+\s*$/, "").replace(/\s*\([^)]*\)\s*$/, "").replace(/\s+/g, " ").trim().toLowerCase();
   if (l.length === 0 || l.length > 45) return null;
   for (const [section, re] of HEADINGS) if (re.test(l)) return section;
   return null;
@@ -144,19 +148,21 @@ function splitTitleOrg(text: string): { title: string; organisation: string | nu
   return { title, organisation };
 }
 
-function extractExperience(lines: string[]): ExperienceEntry[] {
+function extractExperience(lines: string[]): { entries: ExperienceEntry[]; bodies: string[] } {
   const entries: ExperienceEntry[] = [];
+  const bodies: string[] = [];
   const dateIdx = lines.map((l, i) => (RANGE.test(l) ? i : -1)).filter((i) => i >= 0);
   const used = new Set<number>();
   for (let k = 0; k < dateIdx.length; k++) {
     const i = dateIdx[k];
     const line = stripBullet(lines[i]);
     const m = RANGE.exec(line)!;
-    const rest = line.replace(m[0], " ").replace(/[()[\]]/g, " ").replace(/\s+/g, " ").replace(/^[\s|,–—:-]+|[\s|,–—:-]+$/g, "").trim();
+    const rest = line.replace(m[0], " ").replace(/\(\s*\)|\[\s*\]/g, " ").replace(/\s+/g, " ").replace(/^[\s|,–—:-]+|[\s|,–—:-]+$/g, "").trim();
     let header: { title: string; organisation: string | null } | null = null;
     if (rest && ROLE.test(rest)) header = splitTitleOrg(rest);
     // Title and employer are usually on the one or two lines just above the dates.
-    const above = [i - 1, i - 2].filter((j) => j >= 0 && !used.has(j) && !BULLET.test(lines[j]) && !RANGE.test(lines[j]) && lines[j].length <= 120);
+    // Lines that wrap the previous role's last bullet (lowercase start, ending in ".") are not titles.
+    const above = [i - 1, i - 2].filter((j) => j >= 0 && !used.has(j) && !BULLET.test(lines[j]) && !RANGE.test(lines[j]) && lines[j].length <= 120 && !/^[a-z]/.test(lines[j]) && !/[.;]$/.test(lines[j]));
     if (!header) {
       const cand = above.map((j) => lines[j].trim());
       const roleLine = cand.find((c) => ROLE.test(c));
@@ -173,12 +179,34 @@ function extractExperience(lines: string[]): ExperienceEntry[] {
     above.forEach((j) => used.add(j));
     used.add(i);
     const next = dateIdx[k + 1] ?? lines.length;
+    let bodyStart = i + 1;
+    // Employer on the line(s) below "Title  Jan 2020 – Present", e.g.
+    // "Acme Ltd – Site Projects (A, B,\nC) | City, Country". Joined until "|" or a bullet.
+    if (!header.organisation && header.title && rest && bodyStart < next && !BULLET.test(lines[bodyStart])) {
+      let orgText = lines[bodyStart];
+      let j = bodyStart + 1;
+      while (!orgText.includes("|") && j < next && j <= bodyStart + 2 && !BULLET.test(lines[j]) && orgText.length < 200) {
+        orgText += ` ${lines[j]}`;
+        j++;
+      }
+      if (orgText.includes("|") || j === bodyStart + 1) {
+        const org = orgText
+          .split(/\s+\|\s+/)[0]
+          .replace(/\s*\([^)]*\)?\s*$/, "") // drop a trailing "(project list…)"
+          .trim();
+        if (org && !ROLE.test(org) && org.length <= 150) {
+          header.organisation = org;
+          bodyStart = j;
+        }
+      }
+    }
     const body: string[] = [];
-    for (let j = i + 1; j < next; j++) {
+    for (let j = bodyStart; j < next; j++) {
       // Stop at the next entry's title lines (they sit just above its dates).
       if (j >= next - 2 && !BULLET.test(lines[j]) && ROLE.test(lines[j]) && lines[j].length <= 120) break;
       // A line without a bullet continues the previous point (PDF line wrap).
-      if (body.length && !BULLET.test(lines[j]) && /^[a-z(]/.test(lines[j])) body[body.length - 1] += ` ${lines[j]}`;
+      // Also when the previous point hasn't ended its sentence ("…reporting and SEPA" / "Quarterly and Annual…").
+      if (body.length && !BULLET.test(lines[j]) && (/^[a-z(]/.test(lines[j]) || (!/[.!?:]$/.test(body[body.length - 1]) && body[body.length - 1].length > 40))) body[body.length - 1] += ` ${lines[j]}`;
       else body.push(stripBullet(lines[j]));
     }
     const end = /present|current|now|ongoing|date/i.test(m[2]) ? "Present" : m[2];
@@ -187,10 +215,11 @@ function extractExperience(lines: string[]): ExperienceEntry[] {
       organisation: header.organisation ? clip(header.organisation, 150) : null,
       start: m[1],
       end,
-      summary: body.length ? clip(body.map((b) => b.replace(/[.;]+$/, "")).join("; "), 700) : null,
+      summary: body.length ? clip(body.map((b) => b.replace(/[.;]+$/, "")).join("; "), 2500) : null,
     });
+    bodies.push(body.join("\n"));
   }
-  return entries.slice(0, 15);
+  return { entries: entries.slice(0, 15), bodies };
 }
 
 function extractEducation(lines: string[]): EducationEntry[] {
@@ -229,6 +258,8 @@ function extractCertifications(sectionLines: string[], fullText: string): Certif
     const year = line.match(/\b(?:19|20)\d{2}\b/g)?.pop() ?? null;
     const name = line.replace(/\(?\b(?:in progress|pursuing|ongoing|expired|expected)\b\)?/gi, "").replace(/[\s,–—|-]*\(?\b(?:19|20)\d{2}\b\)?\s*$/, "").replace(/\s+/g, " ").trim();
     if (!name) continue;
+    // "Vivid Institute, Karachi" under a certificate is the provider, not a certificate.
+    if (INSTITUTION.test(name) && detectCertificationIds(line).length === 0 && !/\b(?:certificat|diploma|licen[cs]e|course|award|level\s*\d)/i.test(name)) continue;
     detectCertificationIds(line).forEach((id) => coveredIds.add(id));
     out.push({ name: clip(name, 150), status: inProgress ? "in_progress" : expired ? "expired" : "obtained", year });
   }
@@ -267,7 +298,40 @@ function uniqCi(values: string[], max: number): string[] {
   return out.slice(0, max);
 }
 
-export function extractProfileFromCv(raw: string): CvProfile {
+const HSE_ROLE = /\b(?:hse|ehs|she|hsse|qhse|hseq|safety|environment(?:al)?|health|e&s|esg|sustainability|fire|loss prevention)\b/i;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** "Jul 2025" / "07/2025" / "2025" -> months since year 0 (a bare year counts from January). */
+function monthIndex(d: string): number | null {
+  const s = d.trim().toLowerCase();
+  const my = /^([a-z]+)\.?\s*,?\s*(\d{4})$/.exec(s);
+  if (my) {
+    const m = MONTHS.indexOf(my[1].slice(0, 3));
+    return m >= 0 ? Number(my[2]) * 12 + m : null;
+  }
+  const num = /^(\d{1,2})[/.-](\d{4})$/.exec(s);
+  if (num) return Number(num[2]) * 12 + Math.min(11, Math.max(0, Number(num[1]) - 1));
+  if (/^\d{4}$/.test(s)) return Number(s) * 12;
+  return null;
+}
+
+/** Adds up dated HSE roles (overlaps counted once). Undated roles add nothing. */
+export function hseYearsFromRoles(roles: ExperienceEntry[], now: Date = new Date()): number | null {
+  const nowIdx = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const months = new Set<number>();
+  for (const r of roles) {
+    if (!HSE_ROLE.test(r.title)) continue;
+    const start = r.start ? monthIndex(r.start) : null;
+    const end = r.end === "Present" ? nowIdx : r.end ? monthIndex(r.end) : null;
+    if (start === null || end === null || end < start || end > nowIdx) continue;
+    // Inclusive of both months, like a CV reads ("Jul 2025 – Present").
+    for (let m = start; m <= end; m++) months.add(m);
+  }
+  if (months.size === 0) return null;
+  return Math.floor((months.size / 12) * 10) / 10;
+}
+
+export function extractProfileFromCv(raw: string, now: Date = new Date()): CvProfile {
   const text = raw.replace(/\u0000/g, "").replace(/\r/g, "").replace(/[ \t]+/g, " ");
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const sections = splitSections(lines);
@@ -290,7 +354,7 @@ export function extractProfileFromCv(raw: string): CvProfile {
       .trim();
   }
 
-  const experience = extractExperience(sections.experience.length ? sections.experience : lines);
+  const { entries: experience, bodies: experienceBodies } = extractExperience(sections.experience.length ? sections.experience : lines);
   const current = experience.find((e) => e.end === "Present") ?? null;
   const education = extractEducation(sections.education.length ? sections.education : lines);
   const certifications = extractCertifications(sections.certifications, text);
@@ -298,7 +362,7 @@ export function extractProfileFromCv(raw: string): CvProfile {
   // Skills are detected in what the candidate wrote about their work, not in
   // employer names ("HESS Sustainability Consultancy" is not an ESG skill).
   const conceptText = sections.experience.length
-    ? [summary, ...sections.skills, ...sections.certifications, ...experience.map((e) => e.summary ?? "")].join("\n")
+    ? [summary, ...sections.skills, ...sections.certifications, ...experienceBodies].join("\n")
     : text;
   const concepts = detectConcepts(conceptText);
   const label = (id: string) => SKILL_CONCEPTS.find((c) => c.id === id)?.label ?? id;
@@ -324,6 +388,7 @@ export function extractProfileFromCv(raw: string): CvProfile {
     linkedin_url: linkedin,
     portfolio_url: portfolio,
     total_experience_years: yearsMatch ? parseInt(yearsMatch[1], 10) : null,
+    hse_years_from_dates: hseYearsFromRoles(experience, now),
     skills,
     experience_areas,
     sectors,

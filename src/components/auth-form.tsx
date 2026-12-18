@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { signIn, signUp, type AuthState } from "@/app/actions/auth";
 
-export function AuthForm({ mode, next }: { mode: "login" | "signup"; next?: string }) {
+export function AuthForm({ mode, next, allowSignup = true }: { mode: "login" | "signup"; next?: string; allowSignup?: boolean }) {
   const [state, action, pending] = useActionState<AuthState, FormData>(mode === "login" ? signIn : signUp, undefined);
   return (
     <form action={action} className="glass space-y-5 p-7">
@@ -41,7 +41,7 @@ export function AuthForm({ mode, next }: { mode: "login" | "signup"; next?: stri
       </Button>
       <p className="text-center text-sm text-muted-foreground">
         {mode === "login" ? (
-          <>New here? <Link className="font-bold text-cyan-ink hover:underline" href="/signup">Create an account</Link></>
+          !allowSignup ? null : <>New here? <Link className="font-bold text-cyan-ink hover:underline" href="/signup">Create an account</Link></>
         ) : (
           <>Already registered? <Link className="font-bold text-cyan-ink hover:underline" href="/login">Sign in</Link></>
         )}
