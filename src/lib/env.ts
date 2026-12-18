@@ -23,6 +23,7 @@ export interface IntegrationStatus {
 
 export function integrationStatuses(): IntegrationStatus[] {
   const supabase = isSupabaseConfigured();
+  const cronReady = (process.env.CRON_SECRET?.length ?? 0) >= 32 && has("SUPABASE_SERVICE_ROLE_KEY");
   const joobleConfigured = has("JOOBLE_API_KEY") || has("JOOBLE_API_KEYS");
   return [
     {
@@ -80,10 +81,12 @@ export function integrationStatuses(): IntegrationStatus[] {
     {
       key: "scheduler",
       name: "GitHub Actions scheduler (every 30 min)",
-      state: has("CRON_SECRET") ? "configured" : "not_built_yet",
-      detail: "Workflow and protected collection endpoint are built in Phase 3.",
+      state: cronReady ? "configured" : "awaiting_configuration",
+      detail: cronReady
+        ? "Endpoint secret and service key are set. Add APP_URL and the same CRON_SECRET as GitHub repository secrets; the Monitoring Centre shows each real run."
+        : "Set CRON_SECRET (32+ random characters) and SUPABASE_SERVICE_ROLE_KEY on the server, then add APP_URL and CRON_SECRET as GitHub repository secrets.",
       phase: 3,
-      envVars: ["CRON_SECRET", "GITHUB_ACTIONS_TOKEN"],
+      envVars: ["CRON_SECRET", "SUPABASE_SERVICE_ROLE_KEY"],
     },
     {
       key: "gmail",

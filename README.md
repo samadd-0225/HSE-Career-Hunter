@@ -12,7 +12,7 @@ The look follows the candidate's portfolio site: Plus Jakarta Sans, a light back
 |---|---|---|
 | 1 | Foundation: auth, database + RLS, dashboard, profile, CV upload, LinkedIn post scoring | **Done** |
 | 2 | Job discovery: Jooble, Adzuna, Greenhouse, Lever, RSS, career pages | **Done** (live API checks: see below) |
-| 3 | Scheduled monitoring (GitHub Actions, every 30 min) | Not started |
+| 3 | Scheduled monitoring (GitHub Actions, every 30 min) | **Done** (goes live once deployed and the secrets are set) |
 | 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Partly done |
 | 5 | Recruiter discovery | Not started (contacts stated in pasted posts are already captured) |
 | 6 | Application writer: cover letters, recruiter messages | Not started (short email already works) |
@@ -40,6 +40,14 @@ The in-app **Settings** and **Job Sources** pages show which integrations are wo
   - Each source fails on its own, and the run summary shows which sources failed and why. Company boards, feeds and career pages return every vacancy, so the app keeps those that match a keyword or have an HSE title.
   - Jobs are de-duplicated in this order: source + id, canonical URL, employer + title + location, text fingerprint. A job found on several sources keeps every source ("Also found on"). Two different ids from the same source are never merged.
   - New jobs are scored straight away, and each run is recorded in the Monitoring Centre.
+- **Scheduled monitoring**:
+  - `.github/workflows/monitor.yml` calls `POST /api/cron/collect` at minutes 7 and 37 of every hour (UTC), and can also be started by hand from the Actions tab.
+  - The endpoint needs `Authorization: Bearer $CRON_SECRET`, compared in constant time.
+  - It runs each user whose monitoring is on and due (Settings: every 30 min up to once a day). Each user's run is idempotent per 30-minute slot.
+  - Runs that never finished are closed after 30 minutes, and runs can't overlap.
+  - Jooble and Adzuna searches per run are sized so a full day of runs stays inside their daily limits.
+  - New jobs at or above your minimum score become in-app notifications, listed in the Monitoring Centre.
+  - The endpoint's response and the workflow log contain counts only, never job or personal details.
 - **Dashboard** statistics are computed from your own records only. Monitoring, Gmail and later-phase cards show honest "not set up yet" states.
 
 ## Setup
@@ -72,6 +80,14 @@ Use the printed API URL and anon key in `.env.local`.
 npm run dev               # http://localhost:3000
 ```
 
+## Turning on scheduled monitoring
+
+1. On the server (e.g. Vercel project settings): set `CRON_SECRET` to 32+ random characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) and `SUPABASE_SERVICE_ROLE_KEY`. The service key is used only by the collection endpoint.
+2. In GitHub, under Settings > Secrets and variables > Actions, add `APP_URL` (the deployed address) and `CRON_SECRET` (the same value).
+3. In the Actions tab, run "Job monitoring" once by hand and check the Monitoring Centre.
+
+Notes: GitHub can start scheduled runs late or skip them when it is busy; the Monitoring Centre shows the planned slot next to the real start. Because this repository is **public**, GitHub turns off scheduled workflows after 60 days without repository activity (re-enable them in the Actions tab). Until the secrets exist, the workflow exits with a notice instead of failing.
+
 ## Tests
 
 ```bash
@@ -96,6 +112,8 @@ src/lib/matching/          taxonomy, requirement extraction, scoring engine
 src/lib/linkedin/          LinkedIn post parser
 src/lib/application/       application email builder (always adds the portfolio link)
 src/lib/cv/                CV text extraction and analysis
+src/lib/monitoring/        cron schedule helpers and the scheduled collector
+src/app/api/cron/collect/  protected collection endpoint
 src/lib/sources/           job source providers, HTTP/robots helpers, de-duplication, ingest pipeline
 src/proxy.ts               session refresh and signed-out redirect
 supabase/migrations/       schema, RLS policies, private CV bucket

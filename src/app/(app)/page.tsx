@@ -55,7 +55,7 @@ export default async function OverviewPage() {
 
   const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }] = await Promise.all([
     supabase.from("applications").select("status"),
-    supabase.from("monitoring_runs").select("started_at, completed_at, status").order("started_at", { ascending: false }).limit(20),
+    supabase.from("monitoring_runs").select("started_at, completed_at, status, trigger").order("started_at", { ascending: false }).limit(20),
     supabase.from("job_sources").select("display_name, enabled, last_success_at, last_error"),
     supabase.from("candidate_documents").select("id", { count: "exact", head: true }),
   ]);
@@ -66,6 +66,15 @@ export default async function OverviewPage() {
   const statusCount = (s: string[]) => (apps ?? []).filter((a) => s.includes(a.status)).length;
   const lastSuccess = (runs ?? []).find((r) => r.status === "succeeded" || r.status === "partial");
   const lastRun = (runs ?? [])[0];
+  const cronConfigured = Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 32 && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const lastScheduled = (runs ?? []).find((r) => r.trigger === "scheduled");
+  const nextCheck = !prefs.monitoring_enabled
+    ? "Paused in Settings"
+    : !cronConfigured
+      ? "Scheduler not set up yet"
+      : lastScheduled
+        ? `Around ${formatDateTime(new Date(new Date(lastScheduled.started_at).getTime() + prefs.monitoring_interval_minutes * 60000).toISOString())}`
+        : "Waiting for the first run";
   const best = jobs.filter((j) => (effectiveScore(j.match) ?? -1) >= min).sort((a, b) => (effectiveScore(b.match) ?? 0) - (effectiveScore(a.match) ?? 0));
   const completeness = profileCompleteness(profile);
 
@@ -152,7 +161,7 @@ export default async function OverviewPage() {
             <dl className="grid grid-cols-2 gap-y-2 text-sm">
               <dt className="text-muted-foreground">Last successful run</dt><dd className="text-right font-semibold">{lastSuccess ? formatDateTime(lastSuccess.completed_at ?? lastSuccess.started_at) : "No runs yet"}</dd>
               <dt className="text-muted-foreground">Last run</dt><dd className="text-right font-semibold">{lastRun ? `${formatDateTime(lastRun.started_at)} (${lastRun.status})` : "No runs yet"}</dd>
-              <dt className="text-muted-foreground">Next scheduled check</dt><dd className="text-right font-semibold">Scheduler not set up (Phase 3)</dd>
+              <dt className="text-muted-foreground">Next scheduled check</dt><dd className="text-right font-semibold">{nextCheck}</dd>
               <dt className="text-muted-foreground">Sources set up</dt><dd className="text-right font-semibold">{(sources ?? []).length}</dd>
               <dt className="text-muted-foreground">Sources with errors</dt><dd className="text-right font-semibold">{(sources ?? []).filter((s) => s.last_error).length}</dd>
             </dl>
@@ -160,8 +169,8 @@ export default async function OverviewPage() {
               {integrations.map((i) => (
                 <li key={i.key} className="flex items-center justify-between gap-2">
                   <span className="truncate">{i.name}</span>
-                  <span className={i.state === "connected" ? "pill-teal" : i.state === "configured" ? "pill-cyan" : "pill-grey"}>
-                    {i.state === "connected" ? "Working" : i.state === "configured" ? "Key set" : i.state === "optional_off" ? "Off (optional)" : i.state === "not_built_yet" ? `Phase ${i.phase}` : "Needs setup"}
+                  <span className={i.state === "connected" || i.state === "ready" ? "pill-teal" : i.state === "configured" ? "pill-cyan" : "pill-grey"}>
+                    {i.state === "connected" ? "Working" : i.state === "ready" ? "Ready" : i.state === "configured" ? "Key set" : i.state === "optional_off" ? "Off (optional)" : i.state === "not_built_yet" ? `Phase ${i.phase}` : "Needs setup"}
                   </span>
                 </li>
               ))}
