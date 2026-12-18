@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { after } from "next/server";
 import { DEFAULT_PREFERENCES, requireUser } from "@/lib/data";
-import { runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
+import { autopilotDisabled, runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
 import { analyseCvText, extractCvText, MAX_CV_BYTES, sniffMime, type ParsedCv } from "@/lib/cv/parse";
 import { extractProfileFromCv, type CvProfile } from "@/lib/cv/profile-extract";
 import { mergeCvIntoProfile, type ApplyMode } from "@/lib/cv/apply";
@@ -109,6 +109,7 @@ type UserDb = Awaited<ReturnType<typeof requireUser>>["db"];
 
 /** After the response: refresh keywords and sources from the new profile, then search. */
 function startAutopilotSearch(db: UserDb, userId: string) {
+  if (autopilotDisabled()) return;
   after(async () => {
     try {
       const state = await runAutopilot(db, userId, DEFAULT_PREFERENCES);

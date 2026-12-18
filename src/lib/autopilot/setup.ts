@@ -25,8 +25,12 @@ export interface AutopilotResult {
 // userId -> profile.updated_at already applied in this server process.
 const applied = new Map<string, string>();
 
+/** Kill switch: AUTOPILOT_DISABLED=true stops the app from adding keywords, sources and first searches. */
+export const autopilotDisabled = () => process.env.AUTOPILOT_DISABLED === "true";
+
 export async function ensureAutopilot(db: Db, userId: string, profile: Profile, prefs: Preferences): Promise<AutopilotResult> {
   const keywords = cvSearchKeywords(profile);
+  if (autopilotDisabled()) return { keywords, keywordsChanged: false, sourcesAdded: [], notes: ["Automatic setup is switched off (AUTOPILOT_DISABLED)."] };
   const plan = autoSources(prefs.preferred_countries, { joobleRegions: joobleRegions(), adzunaConfigured: adzunaConfigured(), adzunaCountries: ADZUNA_COUNTRIES });
   const stamp = `${profile.updated_at ?? ""}|${prefs.preferred_countries.join(",")}`;
   if (applied.get(userId) === stamp) return { keywords, keywordsChanged: false, sourcesAdded: [], notes: plan.notes };
@@ -109,7 +113,7 @@ export async function runAutopilot(db: Db, userId: string, defaultPrefs: Prefere
 
   // A CV uploaded before automatic filling existed: fill the still-empty profile from it once.
   let filledFromCv: string[] = [];
-  if (profile.experience.length === 0 && profile.skills.length === 0 && !profile.current_position) {
+  if (!autopilotDisabled() && profile.experience.length === 0 && profile.skills.length === 0 && !profile.current_position) {
     const { data: doc } = await db
       .from("candidate_documents")
       .select("parsed_content, parse_status")
@@ -133,7 +137,7 @@ export async function runAutopilot(db: Db, userId: string, defaultPrefs: Prefere
 
   const result = await ensureAutopilot(db, userId, profile, prefs);
   const { count } = await db.from("monitoring_runs").select("id", { count: "exact", head: true }).eq("user_id", userId);
-  return { profile, prefs, result, needsFirstSearch: (count ?? 0) === 0, filledFromCv };
+  return { profile, prefs, result, needsFirstSearch: !autopilotDisabled() && (count ?? 0) === 0, filledFromCv };
 }
 
 const searching = new Set<string>();

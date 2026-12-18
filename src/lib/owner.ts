@@ -45,14 +45,15 @@ export async function isOwnerEmail(email: string | null | undefined): Promise<bo
   return isAllowedEmail(email, [], await firstProfileEmail());
 }
 
-/** True once the owner's account exists, so the sign-up page can close. */
+/** True once every owner account exists, so the sign-up page can close. */
 export async function ownerExists(): Promise<boolean> {
   const configured = ownerEmailsFromEnv();
   if (configured.length === 0) return (await firstProfileEmail()) !== null;
   if (ownerSeen) return true;
-  const { count, error } = await createOwnerDb().from("profiles").select("id", { count: "exact", head: true }).in("email", configured);
+  const { data, error } = await createOwnerDb().from("profiles").select("email").in("email", configured);
   if (error) throw new Error(`Could not check the app owner: ${error.message}`);
-  ownerSeen = (count ?? 0) > 0;
+  const have = new Set((data ?? []).map((r) => String(r.email).toLowerCase()));
+  ownerSeen = configured.every((e) => have.has(e));
   return ownerSeen;
 }
 

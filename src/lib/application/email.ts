@@ -4,7 +4,6 @@
  * Every email includes the candidate's portfolio link.
  */
 import type { MatchResult } from "../matching/engine";
-import { CV_TYPE_LABELS } from "../matching/engine";
 import { DEFAULT_PORTFOLIO_URL, type Profile } from "../profile";
 
 export interface EmailJob {
@@ -61,7 +60,7 @@ export function buildApplicationEmail(profile: Profile, job: EmailJob, match: Pi
     lines.push(para.join(" "));
     lines.push("");
   }
-  lines.push(`I have attached my CV (${CV_TYPE_LABELS[match.suggestedCv]}). You can also see my projects and field work in my portfolio: ${portfolioUrl}`);
+  lines.push(`I have attached my CV. You can also see my projects and field work in my portfolio: ${portfolioUrl}`);
   lines.push("");
   lines.push("I would welcome the chance to discuss how I can support your team. Thank you for your time.");
   lines.push("");

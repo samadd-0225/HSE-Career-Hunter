@@ -105,7 +105,7 @@ export function recommendCv(docs: WriterDocument[], suggested: CvType): Applicat
   return {
     documentId: pick.id,
     label: name,
-    reason: sameType.length ? `This job suits your ${label}, and "${name}" is that version.` : `This job suits a ${label}. You don't have one tagged that way, so your default CV ("${name}") is suggested.`,
+    reason: sameType.length ? `This job suits your ${label}, and "${name}" is that version.` : `This job suits ${/^(?:[aeiou]|HSE|EHS)/i.test(label) ? "an" : "a"} ${label}. You don't have one tagged that way, so your default CV ("${name}") is suggested.`,
   };
 }
 
