@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth/server";
 import { isBackendConfigured } from "@/lib/env";
 import { isOwnerEmail } from "@/lib/owner";
 import { isRecent } from "@/lib/freshness";
+import { isAppliedStatus } from "@/lib/tracking/statuses";
 import { hasExcludedTitle, inExcludedCountry, nationalityCountry, regionBlock } from "@/lib/jobs/availability";
 import { applyRoute, companyEmails, type ApplyRoute } from "@/lib/jobs/apply";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
@@ -175,6 +176,8 @@ export interface ListJobsOptions {
   /** Show jobs the owner's filters would hide (Settings: nationality/region, email to apply). */
   showRestricted?: boolean;
   showNoEmail?: boolean;
+  /** Include jobs you marked as applied (they normally move to the Applied list). */
+  includeApplied?: boolean;
 }
 
 export interface JobListResult {
@@ -182,6 +185,8 @@ export interface JobListResult {
   /** Jobs hidden by each owner filter (after the age and score filters). */
   hiddenRestricted: number;
   hiddenNoEmail: number;
+  /** Jobs left out because you applied to them (they are in the Applied list). */
+  hiddenApplied: number;
   nationality: string | null;
 }
 
@@ -193,12 +198,15 @@ export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobL
   const { db } = await requireUser();
   const prefs = await getPreferences();
   const maxAge = opts.includeOld ? null : prefs.max_job_age_days;
-  const [{ data, error }, { data: contacts, error: cErr }, profile] = await Promise.all([
+  const [{ data, error }, { data: contacts, error: cErr }, profile, { data: apps, error: aErr }] = await Promise.all([
     db.from("jobs").select("*, job_matches(*)").eq("is_demo", false).order("discovered_at", { ascending: false }).limit(1000),
     db.from("recruiter_contacts").select("job_id, email").limit(5000),
     getProfile(),
+    db.from("applications").select("job_id, status").limit(5000),
   ]);
   if (error) throw new Error(`Could not load jobs: ${error.message}`);
+  if (aErr) throw new Error(`Could not load applications: ${aErr.message}`);
+  const appliedJobs = new Set(((apps ?? []) as { job_id: string; status: string }[]).filter((a) => isAppliedStatus(a.status)).map((a) => a.job_id));
   if (cErr) throw new Error(`Could not load recruiter contacts: ${cErr.message}`);
   const emailsByJob = new Map<string, string[]>();
   for (const c of (contacts ?? []) as { job_id: string | null; email: string | null }[]) {
@@ -213,6 +221,13 @@ export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobL
     const route = applyRoute(j, emailsByJob.get(j.id), byCompany);
     return { ...j, match, apply_route: route, apply_email: route.kind === "email" ? route.email : null, region_block: regionBlock(j, who) };
   });
+  // Jobs you applied to move to the Applied list (whatever their age).
+  let hiddenApplied = 0;
+  if (!opts.includeApplied) {
+    const before = rows.length;
+    rows = rows.filter((r) => !appliedJobs.has(r.id));
+    hiddenApplied = before - rows.length;
+  }
   if (maxAge !== null) {
     const now = Date.now();
     rows = rows.filter((r) => isRecent(r, maxAge, now));
@@ -239,7 +254,7 @@ export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobL
   if ((opts.sort ?? "score") === "score") {
     rows.sort((a, b) => (effectiveScore(b.match) ?? -1) - (effectiveScore(a.match) ?? -1) || b.discovered_at.localeCompare(a.discovered_at));
   }
-  return { jobs: rows.slice(0, opts.limit ?? 200), hiddenRestricted, hiddenNoEmail, nationality: nationalityCountry(who.nationality) ?? nationalityCountry(who.country) };
+  return { jobs: rows.slice(0, opts.limit ?? 200), hiddenRestricted, hiddenNoEmail, hiddenApplied, nationality: nationalityCountry(who.nationality) ?? nationalityCountry(who.country) };
 }
 
 export async function listJobs(opts: ListJobsOptions = {}): Promise<JobWithMatch[]> {

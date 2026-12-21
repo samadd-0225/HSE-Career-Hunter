@@ -3,13 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/data";
-import { checkStatusChange, isStatus } from "@/lib/tracking/statuses";
+import { checkStatusChange, isAppliedStatus, isStatus } from "@/lib/tracking/statuses";
 import type { ActionResult } from "./profile";
 
 const uuid = z.uuid();
 
 function refresh(appId?: string, jobId?: string) {
   revalidatePath("/applications");
+  revalidatePath("/applied");
+  revalidatePath("/matches");
+  revalidatePath("/opportunities");
   if (appId) revalidatePath(`/applications/${appId}`);
   if (jobId) revalidatePath(`/jobs/${jobId}`);
   revalidatePath("/");
@@ -27,6 +30,44 @@ export async function trackJob(jobId: string): Promise<{ ok: true; id: string; m
   if (error || !data) return { ok: false, error: error?.message ?? "Could not add the job." };
   refresh(data.id, jobId);
   return { ok: true, id: data.id, message: "Added to your tracker as Shortlisted." };
+}
+
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a full date.");
+
+/**
+ * The "I applied" tick on a job. Ticking it is the owner's own confirmation
+ * that they submitted the application; the date is the day they ticked it
+ * (their local date), which they can change in the tracker.
+ */
+export async function markJobApplied(jobId: string, appliedOn: string): Promise<ActionResult> {
+  if (!uuid.safeParse(jobId).success) return { ok: false, error: "Invalid job." };
+  const day = dateOnly.safeParse(appliedOn);
+  if (!day.success) return { ok: false, error: "Add the date you applied." };
+  const check = checkStatusChange("applied", { confirmApplied: true, appliedAt: day.data });
+  if (!check.ok) return check;
+  const { db, user } = await requireUser();
+  const { data: job } = await db.from("jobs").select("id").eq("id", jobId).maybeSingle();
+  if (!job) return { ok: false, error: "Job not found." };
+  const { data: app } = await db.from("applications").select("id, status").eq("job_id", jobId).maybeSingle<{ id: string; status: string }>();
+  if (app && isAppliedStatus(app.status)) return { ok: true, message: "Already in your Applied list." };
+  const { data, error } = app
+    ? await db.from("applications").update({ status: "applied", applied_at: check.appliedAt }).eq("id", app.id).select("id").single<{ id: string }>()
+    : await db.from("applications").insert({ user_id: user.id, job_id: jobId, status: "applied", applied_at: check.appliedAt }).select("id").single<{ id: string }>();
+  if (error || !data) return { ok: false, error: error?.message ?? "Could not mark the job as applied." };
+  refresh(data.id, jobId);
+  return { ok: true, message: "Moved to your Applied list." };
+}
+
+/** Undo the tick: the job goes back to the job lists as Shortlisted. */
+export async function unmarkJobApplied(jobId: string): Promise<ActionResult> {
+  if (!uuid.safeParse(jobId).success) return { ok: false, error: "Invalid job." };
+  const { db } = await requireUser();
+  const { data: app } = await db.from("applications").select("id, status").eq("job_id", jobId).maybeSingle<{ id: string; status: string }>();
+  if (!app || app.status !== "applied") return { ok: false, error: "Only jobs marked Applied can be moved back." };
+  const { error } = await db.from("applications").update({ status: "shortlisted", applied_at: null }).eq("id", app.id);
+  if (error) return { ok: false, error: error.message };
+  refresh(app.id, jobId);
+  return { ok: true, message: "Moved back to your job lists." };
 }
 
 const statusInput = z.object({

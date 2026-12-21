@@ -29,7 +29,7 @@ export default async function OpportunitiesPage({ searchParams }: PageProps<"/op
         actions={<ThresholdToggle showing={showBelow} hiddenCount={all.length - aboveLine.length} min={min} href={`/opportunities?${toggleParams.toString()}`} />}
       />
       <FilterBar jobs={pool} filters={filters} basePath="/opportunities" extra={showBelow || showRestricted || showNoEmail ? { ...(showBelow ? { below: "1" } : {}), ...(showRestricted ? { restricted: "1" } : {}), ...(showNoEmail ? { noemail: "1" } : {}) } : undefined} />
-      <HiddenNote basePath="/opportunities" params={sp.below ? { ...(filters as Record<string, string>), below: String(sp.below) } : (filters as Record<string, string>)} hiddenRestricted={res.hiddenRestricted} hiddenNoEmail={res.hiddenNoEmail} showingRestricted={showRestricted} showingNoEmail={showNoEmail} nationality={nationalityLabel(res.nationality)} />
+      <HiddenNote basePath="/opportunities" params={sp.below ? { ...(filters as Record<string, string>), below: String(sp.below) } : (filters as Record<string, string>)} hiddenRestricted={res.hiddenRestricted} hiddenNoEmail={res.hiddenNoEmail} showingRestricted={showRestricted} showingNoEmail={showNoEmail} nationality={nationalityLabel(res.nationality)} hiddenApplied={res.hiddenApplied} />
       <JobList
         jobs={jobs}
         emptyTitle={all.length ? "Nothing to show with these settings" : "No jobs saved yet"}

@@ -61,6 +61,13 @@ export function isStatus(v: unknown): v is AppStatus {
   return typeof v === "string" && (STATUSES as readonly string[]).includes(v);
 }
 
+/** Applied and every later stage: these jobs leave the job lists for the Applied list. */
+export const APPLIED_OR_LATER: AppStatus[] = ["applied", "interview", "assessment", "offer", "rejected", "withdrawn"];
+
+export function isAppliedStatus(s: string): boolean {
+  return (APPLIED_OR_LATER as string[]).includes(s);
+}
+
 /** Statuses after applying; reaching them implies the user applied. */
 export const AFTER_APPLIED: AppStatus[] = ["interview", "assessment", "offer", "rejected"];
 

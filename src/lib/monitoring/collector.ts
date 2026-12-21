@@ -13,6 +13,7 @@ import type { StoredSource } from "@/lib/sources/registry";
 import { isDue, slotStart } from "./schedule";
 import { notify } from "@/lib/notifications/notify";
 import { runReminders } from "@/lib/notifications/reminders";
+import { removeOldJobs } from "@/lib/jobs/cleanup";
 
 export { isAuthorisedCron, isDue, slotStart } from "./schedule";
 
@@ -96,6 +97,10 @@ export async function collectForAllUsers(owner: Db, forUser: (userId: string) =>
         newAboveMinimum: res.newAboveMinimum,
         sourcesFailed: res.sources.filter((s) => s.status === "failed").length,
         message: res.message,
+      });
+      // Postings more than 30 days old that you never tracked are deleted.
+      await removeOldJobs(db, userId, prefs.max_job_age_days).catch((e: unknown) => {
+        summary.results.push({ status: "error", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: e instanceof Error ? e.message.slice(0, 200) : "Old-job cleanup failed." });
       });
       const rErr = await runReminders(db, userId, prefs.minimum_match_score);
       if (rErr) summary.results.push({ status: "error", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: rErr.slice(0, 200) });
