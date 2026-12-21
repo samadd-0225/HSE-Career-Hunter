@@ -102,8 +102,19 @@ export const ROZEE: AlertSite = {
   },
 };
 
+export const RIGJOBSDIRECT: AlertSite = {
+  id: "rigjobsdirect",
+  name: "RigJobsDirect",
+  senders: ["rigjobsdirect.com"],
+  match(url) {
+    // e.g. rigjobsdirect.com/jobs/nmdc-energy-hse-officer-tm0yp7w
+    const m = /https?:\/\/(?:www\.)?rigjobsdirect\.com\/jobs\/([a-z0-9-]+?)-([a-z0-9]{6,8})(?=[/?#"'\s]|$)/i.exec(url);
+    return m ? { id: m[2].toLowerCase(), url: `https://rigjobsdirect.com/jobs/${m[1].toLowerCase()}-${m[2].toLowerCase()}` } : null;
+  },
+};
+
 /** Job sites (besides LinkedIn) whose alert emails the app reads. */
-export const BOARD_SITES: AlertSite[] = [INDEED, GULFTALENT, BAYT, NAUKRIGULF, ROZEE];
+export const BOARD_SITES: AlertSite[] = [INDEED, GULFTALENT, BAYT, NAUKRIGULF, ROZEE, RIGJOBSDIRECT];
 
 export function gmailQueryFor(sites: AlertSite[], days: number): string {
   return `from:(${sites.flatMap((s) => s.senders).join(" OR ")}) newer_than:${Math.max(1, Math.round(days))}d`;

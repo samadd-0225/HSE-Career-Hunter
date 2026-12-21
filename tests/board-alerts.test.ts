@@ -29,7 +29,7 @@ describe("job links of each site", () => {
     expect(findJobLink("https://example.com/unsubscribe", BOARD_SITES)).toBeNull();
   });
   it("searches Gmail only for these senders, newest days only", () => {
-    expect(gmailQueryFor(BOARD_SITES, 15)).toBe("from:(indeed.com OR gulftalent.com OR bayt.com OR naukrigulf.com OR rozee.pk) newer_than:15d");
+    expect(gmailQueryFor(BOARD_SITES, 15)).toBe("from:(indeed.com OR gulftalent.com OR bayt.com OR naukrigulf.com OR rozee.pk OR rigjobsdirect.com) newer_than:15d");
   });
 });
 

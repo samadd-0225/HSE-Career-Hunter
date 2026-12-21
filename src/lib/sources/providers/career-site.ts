@@ -50,7 +50,7 @@ export function parseSitemap(xml: string): { urls: SitemapEntry[]; sitemaps: str
 }
 
 /** Addresses of single job pages on the common career-site systems and on home-made sites. */
-const JOB_PATH = /\/(?:job|jobs|job-detail|jobdetail|jobdetails|vacancy|vacancies|opening|openings|position|positions|requisition|requisitions|careers?\/job|career\/jobs?|en\/sites\/[^/]+\/job)\/|[?&](?:jobid|job_id|jobreqid|reqid|requisitionid)=|\/JobDetail|\/jobdetail\.ftl/i;
+const JOB_PATH = /\/(?:job|jobs|job-detail|jobdetail|jobdetails|vacancy|vacancies|opening|openings|position|positions|requisition|requisitions|careers?\/job|career\/jobs?|en\/sites\/[^/]+\/job)\/|[?&](?:jobid|job_id|jobreqid|reqid|requisitionid)=|\/JobDetail|\/jobdetail\.ftl|\/career\/(?=[a-z0-9-]*[a-z]-[a-z])[a-z0-9-]{6,}\/?$/i;
 /** Index pages that aren't a single job. */
 const LISTING_PATH = /\/(?:jobs|job|vacancies|careers?)\/?(?:$|\?)|\/search\/?(?:$|\?)|\/go\/|\/category\//i;
 

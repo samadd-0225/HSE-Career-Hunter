@@ -21,6 +21,7 @@ import { LEVER_SITE_RE } from "./providers/lever";
 import { WORKABLE_ACCOUNT_RE } from "./providers/workable";
 import { RECRUITEE_COMPANY_RE } from "./providers/recruitee";
 import { SMARTRECRUITERS_COMPANY_RE } from "./providers/smartrecruiters";
+import { oracleSiteFromUrl } from "./providers/oracle-cx";
 import type { SourceConfig } from "./registry";
 
 export interface CompanyLine {
@@ -61,6 +62,8 @@ export function boardFromUrl(input: string, company?: string): SourceConfig | nu
   if (wk && !["apply", "www", "jobs"].includes(wk[1])) return { provider: "workable", account: wk[1], company: co };
   const rc = /^([a-z0-9][a-z0-9-]*)\.recruitee\.com$/.exec(host);
   if (rc && RECRUITEE_COMPANY_RE.test(rc[1]) && rc[1] !== "www") return { provider: "recruitee", company_slug: rc[1], company: co };
+  const oracle = oracleSiteFromUrl(input);
+  if (oracle) return { provider: "oracle_cx", host: oracle.host, site: oracle.site, company: co };
   if ((host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com") && SMARTRECRUITERS_COMPANY_RE.test(first)) return { provider: "smartrecruiters", company_id: first, company: co };
   return null;
 }
@@ -71,7 +74,7 @@ export function boardLinksInHtml(html: string): string[] {
   const re = /(?:href|src|data-url)\s*=\s*["']([^"']+)["']/gi;
   for (const m of html.matchAll(re)) {
     const href = decodeEntities(m[1]);
-    if (/greenhouse\.io|lever\.co|workable\.com|recruitee\.com|smartrecruiters\.com/i.test(href) && /^https?:\/\//i.test(href)) out.push(href);
+    if (/greenhouse\.io|lever\.co|workable\.com|recruitee\.com|smartrecruiters\.com|oraclecloud\.com\/hcmUI\/CandidateExperience/i.test(href) && /^https?:\/\//i.test(href)) out.push(href);
     if (out.length > 50) break;
   }
   return out;

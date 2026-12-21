@@ -25,4 +25,8 @@ export const STARTER_COMPANIES: StarterCompany[] = [
   { name: "Duncan & Ross", url: "https://careers-page.com/duncan-ross-management-consultancies/", countries: ["Saudi Arabia", "United Arab Emirates"], evidence: "careers-page.com/duncan-ross-management-consultancies/job/L55RYV63 (HSE Officers, Aramco approved)" },
   { name: "Lanco Group", url: "https://careers-page.com/lancogroupjobs/", countries: ["Saudi Arabia", "United Arab Emirates"], evidence: "careers-page.com/lancogroupjobs/job/X94VW343 (HSE Officer)" },
   { name: "Engro", url: "https://engrocorp.jobs.hr.cloud.sap/", countries: ["Pakistan"], evidence: "engrocorp.jobs.hr.cloud.sap/job/HSE-Officer/1331359066" },
+  { name: "NMDC Energy", url: "https://fa-evft-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001", countries: ["United Arab Emirates", "Saudi Arabia", "Qatar"], evidence: "nmdc-energy.com/en/careers 'Latest Vacancies' links here; HSE Officer (UAE) listed on rigjobsdirect.com (shared by the owner)" },
+  { name: "K-Electric", url: "https://careers.ke.com.pk/", countries: ["Pakistan"], evidence: "careers.ke.com.pk/job/Karachi-Assistant-Manager-HSE/1331862957" },
+  { name: "HRSI", url: "https://careers-page.com/hrsi/", countries: ["Pakistan"], evidence: "hrsi.careers-page.com/jobs/f73a0c04-435f-4803-9835-f5de58c2be77 (Manager HSE - Thar)" },
+  { name: "JCM Power", url: "https://jcmpower.ca/career/", countries: ["Pakistan"], evidence: "jcmpower.ca/career/ (careers archive; wind and solar projects in Pakistan, jcmpower.ca/?p=27)" },
 ];

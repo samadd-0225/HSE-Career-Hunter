@@ -108,17 +108,25 @@ export class RssProvider implements JobSourceProvider {
   normaliseJob(input: unknown): NormalisedJob | null {
     const { kind, node } = input as FeedEntry;
     if (!node) return null;
-    const title = cleanLine(text(node.title));
+    let title = cleanLine(text(node.title));
     const link = kind === "atom" ? atomLink(node.link) : safeUrl(text(node.link)) ?? safeUrl(text(node.guid));
     if (!title || !link) return null;
     const description = htmlToText(text(node["content:encoded"]) ?? text(node.content) ?? text(node.description) ?? text(node.summary));
-    const location = cleanLine(text(node["job:location"]) ?? text(node.location));
+    let company = cleanLine(text(node["job:company"]) ?? text(node.company) ?? text(node["dc:creator"]) ?? text((node.author as Node)?.name));
+    // Job-board feeds often write "HSE Officer at Company" and "City, Country · Full-time".
+    const at = !company ? /^(.{3,120}?)\s+at\s+([^|]{2,80})$/.exec(title) : null;
+    if (at) {
+      title = cleanLine(at[1])!;
+      company = cleanLine(at[2]);
+    }
+    const shortPlace = description.length < 120 && description.includes("·") ? cleanLine(description.split("·")[0]) : null;
+    const location = cleanLine(text(node["job:location"]) ?? text(node.location)) ?? shortPlace;
     const { country, city } = detectCountryAndCity(location ?? `${title} ${description.slice(0, 500)}`);
     const guid = text(node.guid) ?? text(node.id);
     return {
-      ...emptyJob({ sourceName: "RSS feed", sourceKind: "rss", title }),
+      ...emptyJob({ sourceName: this.label ?? "RSS feed", sourceKind: "rss", title }),
       sourceJobId: guid ? contentFingerprint([this.feedUrl, guid]).slice(0, 32) : null,
-      company: cleanLine(text(node["job:company"]) ?? text(node.company) ?? text(node["dc:creator"]) ?? text((node.author as Node)?.name)),
+      company,
       description,
       location,
       country,

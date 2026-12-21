@@ -38,7 +38,7 @@ export class BoardAlertsProvider implements JobSourceProvider {
   async healthCheck(): Promise<HealthResult> {
     const r = await this.reader();
     const ids = await r.list(gmailQueryFor(BOARD_SITES, 15), 5);
-    return { ok: true, message: ids.length ? `Gmail is readable: ${ids.length}+ job-site alert emails in the last 15 days.` : "Gmail is readable, but no alert emails from Indeed, GulfTalent, Bayt, NaukriGulf or Rozee in the last 15 days." };
+    return { ok: true, message: ids.length ? `Gmail is readable: ${ids.length}+ job-site alert emails in the last 15 days.` : "Gmail is readable, but no alert emails from Indeed, GulfTalent, Bayt, NaukriGulf, Rozee or RigJobsDirect in the last 15 days." };
   }
 
   async searchJobs(_queries: SearchQuery[], options: SearchOptions): Promise<ProviderSearchResult> {
@@ -65,7 +65,7 @@ export class BoardAlertsProvider implements JobSourceProvider {
     }
     const summary = Object.entries(perSite).map(([s, n]) => `${SITE_NAME[s] ?? s} ${n}`).join(", ");
     const notes = [`${ids.length} job-site alert email${ids.length === 1 ? "" : "s"} from the last ${days} days read, ${byKey.size} jobs listed${summary ? ` (${summary})` : ""}.`];
-    if (ids.length === 0) notes.push("No alert emails yet from Indeed, GulfTalent, Bayt, NaukriGulf or Rozee. Turn on job alerts on those sites, sent to this Gmail address.");
+    if (ids.length === 0) notes.push("No alert emails yet from Indeed, GulfTalent, Bayt, NaukriGulf, Rozee or RigJobsDirect. Turn on job alerts on those sites, sent to this Gmail address.");
     if (unparsed > 0) notes.push(`${unparsed} alert email${unparsed === 1 ? "" : "s"} had no jobs the app could read (the site may use a layout the app doesn't know yet).`);
     return { jobs: [...byKey.values()], totalReported: null, pagesFetched: ids.length, requestsMade: ids.length + 1, notes };
   }

@@ -46,6 +46,14 @@ export const CURATED_BOARDS: { config: SourceConfig; countries: string[]; eviden
 /** Gulf countries that a UAE or Saudi Jooble key can search by place name. */
 export const NEARBY_GULF = ["qa", "om", "kw", "bh"];
 
+/**
+ * Public job feeds checked automatically. RigJobsDirect (energy, oil and gas):
+ * rigjobsdirect.com/rss.xml, a public RSS 2.0 feed of its newest 50 jobs, read 2026-12-21.
+ */
+export const CURATED_FEEDS: { config: SourceConfig; evidence: string }[] = [
+  { config: { provider: "rss", url: "https://rigjobsdirect.com/rss.xml", label: "RigJobsDirect" }, evidence: "rss.xml: 50 items, e.g. \"HSE Supervisor at ACWA Power\"; the site lists NMDC Energy's HSE Officer (UAE)" },
+];
+
 const ROLE_WORD = /\b(?:engineer|officer|consultant|specialist|advis[eo]r|supervisor|coordinator|manager|inspector|lead|analyst|auditor|practitioner)\b/i;
 const HSE_WORD = /\b(?:hse|ehs|she|hsse|qhse|hseq|safety|environment(?:al)?|health|e&s|esg|sustainability)\b/i;
 
@@ -132,7 +140,8 @@ export function autoSources(preferredCountries: string[], avail: SourceAvailabil
   // LinkedIn jobs arrive through the user's own LinkedIn job-alert emails (read-only Gmail
   // permission). Until that permission is given, this source is skipped with a clear note.
   sources.push({ provider: "linkedin_alerts" });
-  // Indeed, GulfTalent, Bayt, NaukriGulf and Rozee.pk alert emails, through the same permission.
+  // Indeed, GulfTalent, Bayt, NaukriGulf, Rozee.pk and RigJobsDirect alert emails, through the same permission.
   sources.push({ provider: "board_alerts" });
+  for (const f of CURATED_FEEDS) sources.push(f.config);
   return { sources, notes };
 }
