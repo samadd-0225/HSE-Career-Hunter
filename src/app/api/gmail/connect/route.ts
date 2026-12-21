@@ -1,7 +1,7 @@
 /**
  * Starts the Gmail connection: sends the signed-in owner to Google's consent
  * screen asking for gmail.compose (create drafts), plus gmail.readonly when
- * the user chose "Allow LinkedIn job alerts" (?alerts=1).
+ * the user chose "Allow job-alert emails" (?alerts=1).
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/data";

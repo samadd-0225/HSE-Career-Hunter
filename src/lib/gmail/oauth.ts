@@ -42,7 +42,7 @@ export function googleConfig(origin: string): GoogleConfig {
   return { clientId, clientSecret, redirectUri };
 }
 
-/** Read-only Gmail access, asked for only when the user chooses LinkedIn job alerts. */
+/** Read-only Gmail access, asked for only when the user allows job-alert emails. */
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 
 export function buildAuthUrl(cfg: GoogleConfig, state: string, loginHint?: string | null, opts: { readAlerts?: boolean } = {}): string {

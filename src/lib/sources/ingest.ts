@@ -82,11 +82,11 @@ export function quotaContext(db: Db, userId?: string): ProviderContext {
   };
 }
 
-/** Gmail read access for LinkedIn alerts; a clear "skipped" reason when it isn't granted. */
+/** Gmail read access for job-alert emails; a clear "skipped" reason when it isn't granted. */
 async function gmailAlertReader(db: Db, userId: string): Promise<GmailAlertReader> {
   const conn = await getConnection(db, userId);
-  if (!conn) throw new ProviderError("not_configured", "Connect Gmail (Gmail page) and allow reading LinkedIn job alerts.");
-  if (!hasReadScope(conn.scope)) throw new ProviderError("not_configured", "Gmail is connected for drafts only. On the Gmail page, press \"Allow LinkedIn job alerts\".");
+  if (!conn) throw new ProviderError("not_configured", "Connect Gmail (Gmail page) and press \"Allow job-alert emails\".");
+  if (!hasReadScope(conn.scope)) throw new ProviderError("not_configured", "Gmail is connected for drafts only. On the Gmail page, press \"Allow job-alert emails\".");
   if (conn.last_error) throw new ProviderError("auth", conn.last_error);
   let token: string;
   try {

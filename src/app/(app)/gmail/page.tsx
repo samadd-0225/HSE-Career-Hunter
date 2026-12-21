@@ -62,7 +62,7 @@ export default async function GmailPage({ searchParams }: PageProps<"/gmail">) {
           {(status.state === "not_connected" || status.state === "needs_reconnect") && (
             <Button asChild><a href="/api/gmail/connect"><Mail />{status.state === "needs_reconnect" ? "Connect Gmail again" : "Connect Gmail"}</a></Button>
           )}
-          {status.state === "connected" && !status.readAlerts && <Button asChild><a href="/api/gmail/connect?alerts=1"><Mail />Allow LinkedIn job alerts</a></Button>}
+          {status.state === "connected" && !status.readAlerts && <Button asChild><a href="/api/gmail/connect?alerts=1"><Mail />Allow job-alert emails</a></Button>}
           {status.state === "connected" && <Button asChild variant="outline"><a href={gmailDraftsUrl(email)} target="_blank" rel="noopener noreferrer">Open Gmail drafts</a></Button>}
           {(status.state === "connected" || status.state === "needs_reconnect") && <DisconnectGmailButton />}
         </div>
@@ -97,7 +97,7 @@ export default async function GmailPage({ searchParams }: PageProps<"/gmail">) {
         <h2 className="flex items-center gap-2 text-lg"><ShieldCheck className="size-5 text-teal-ink" />What the app is allowed to do</h2>
         <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
           <li>The <code className="rounded bg-muted px-1">gmail.compose</code> permission for drafts. Google words it as &quot;Manage drafts and send emails&quot;; the app only ever creates drafts and has no send code at all.</li>
-          <li>Reading is off unless you press &quot;Allow LinkedIn job alerts&quot;. Then it adds <code className="rounded bg-muted px-1">gmail.readonly</code> and searches only for LinkedIn job-alert emails, to add those jobs for you. It never reads other emails{status.state === "connected" ? (status.readAlerts ? " (LinkedIn alerts: on)." : " (LinkedIn alerts: off).") : "."}</li>
+          <li>Reading is off unless you press &quot;Allow job-alert emails&quot;. Then it adds <code className="rounded bg-muted px-1">gmail.readonly</code> and searches only for job-alert emails from LinkedIn, Indeed, GulfTalent, Bayt, NaukriGulf and Rozee.pk, to add those jobs for you. It never reads other emails{status.state === "connected" ? (status.readAlerts ? " (job alerts: on)." : " (job alerts: off).") : "."}</li>
           <li>One draft per application, with your chosen CV attached and your portfolio link in the body. A second click does not create a duplicate.</li>
           <li>Your Google tokens are encrypted before they are stored, and never shown or logged.</li>
           <li>Without Gmail, every application still has Copy and Download buttons.</li>
