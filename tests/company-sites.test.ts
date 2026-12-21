@@ -209,3 +209,46 @@ describe("Gulf countries without their own Jooble key", () => {
     }
   });
 });
+
+describe("Oracle careers, RigJobsDirect, feeds", () => {
+  it("reads an Oracle careers address and searches it", async () => {
+    const { OracleCxProvider, oracleSiteFromUrl } = await import("@/lib/sources/providers/oracle-cx");
+    const url = "https://fa-sample-saasfaprod1.fa.ocs.oraclecloud.com:443/hcmUI/CandidateExperience/en/sites/CX_1001";
+    expect(oracleSiteFromUrl(url)).toEqual({ host: "fa-sample-saasfaprod1.fa.ocs.oraclecloud.com", site: "CX_1001" });
+    expect(boardFromUrl(url, "Sample Energy")).toMatchObject({ provider: "oracle_cx", site: "CX_1001", company: "Sample Energy" });
+    mockFetch((u) =>
+      u.includes("keyword%3DHSE") || u.includes("keyword%3DSafety")
+        ? json({ items: [{ TotalJobsCount: 2, requisitionList: [{ Id: "5001", Title: "HSE Officer", PostedDate: iso(3).slice(0, 10), PrimaryLocation: "Abu Dhabi, United Arab Emirates" }, { Id: "5002", Title: "Safety Engineer", PostedDate: iso(4).slice(0, 10), PrimaryLocation: "Abu Dhabi, United Arab Emirates" }] }] })
+        : json({ items: [{ TotalJobsCount: 0, requisitionList: [] }] }),
+    );
+    const p = new OracleCxProvider("fa-sample-saasfaprod1.fa.ocs.oraclecloud.com", "CX_1001", "Sample Energy");
+    const r = await p.searchJobs([{ keyword: "HSE Officer" }], OPTS);
+    expect(calls[0]).toContain("/hcmRestApi/resources/11.13.18.05/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs");
+    expect(r.jobs.map((j) => j.title)).toEqual(["HSE Officer", "Safety Engineer"]);
+    expect(r.jobs[0]).toMatchObject({ company: "Sample Energy", country: "United Arab Emirates", jobUrl: "https://fa-sample-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/5001" });
+  });
+  it("reads RigJobsDirect job links in alert emails", async () => {
+    const { RIGJOBSDIRECT, BOARD_SITES, parseAlertHtml } = await import("@/lib/alerts/job-alerts");
+    expect(RIGJOBSDIRECT.match("https://rigjobsdirect.com/jobs/sample-energy-hse-officer-tm0yp7w?utm_source=x")).toEqual({ id: "tm0yp7w", url: "https://rigjobsdirect.com/jobs/sample-energy-hse-officer-tm0yp7w" });
+    expect(parseAlertHtml(`<a href="https://rigjobsdirect.com/jobs/sample-energy-hse-officer-tm0yp7w">HSE Officer</a><p>Sample Energy</p><p>Abu Dhabi, UAE</p>`, BOARD_SITES)[0]).toMatchObject({ site: "rigjobsdirect", title: "HSE Officer", company: "Sample Energy" });
+  });
+  it("job-board feeds: 'Title at Company' and 'City, Country · Full-time'", async () => {
+    const { RssProvider } = await import("@/lib/sources/providers/rss");
+    mockFetch((u) =>
+      u.endsWith("/robots.txt")
+        ? text("", 404)
+        : text(`<?xml version="1.0"?><rss version="2.0"><channel><title>Jobs</title><item><title>HSE Supervisor at Sample Power</title><link>https://feed.example/jobs/hse-supervisor-abc1234</link><guid>abc1234</guid><pubDate>${new Date(Date.now() - day).toUTCString()}</pubDate><description>Riyadh, Saudi Arabia · Full-time</description></item><item><title>Accountant at Other Co</title><link>https://feed.example/jobs/acc-1</link><guid>acc1</guid><description>Paris, France · Full-time</description></item></channel></rss>`, 200, "application/rss+xml"),
+    );
+    const r = await new RssProvider("https://feed.example/rss.xml", "Sample Feed").searchJobs([{ keyword: "HSE Engineer" }], OPTS);
+    expect(r.jobs).toHaveLength(1);
+    expect(r.jobs[0]).toMatchObject({ title: "HSE Supervisor", company: "Sample Power", location: "Riyadh, Saudi Arabia", country: "Saudi Arabia", sourceName: "Sample Feed" });
+  });
+  it("WordPress-style /career/<title> pages count as job pages", () => {
+    expect(isJobPageUrl("https://sample.example/career/hse-officer-wind-project/")).toBe(true);
+    expect(isJobPageUrl("https://sample.example/career/")).toBe(false);
+  });
+  it("autopilot adds the RigJobsDirect feed", () => {
+    const p = autoSources(["Saudi Arabia"], { joobleRegions: [], adzunaConfigured: false, adzunaCountries: {} });
+    expect(p.sources).toContainEqual({ provider: "rss", url: "https://rigjobsdirect.com/rss.xml", label: "RigJobsDirect" });
+  });
+});

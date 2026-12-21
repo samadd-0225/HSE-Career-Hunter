@@ -16,6 +16,7 @@ const BOARD_SETUP: { name: string; url: string; how: string }[] = [
   { name: "Bayt", url: "https://www.bayt.com", how: "Sign in, search, then create a job alert." },
   { name: "NaukriGulf", url: "https://www.naukrigulf.com", how: "Sign in, search, then create a job alert." },
   { name: "Rozee.pk", url: "https://www.rozee.pk", how: "Sign in, search, then create a job alert." },
+  { name: "RigJobsDirect", url: "https://rigjobsdirect.com/subscribe", how: "Enter this Gmail address to get its job alerts (the app also reads its public job feed)." },
 ];
 
 export function LinkedInPanel({ gmail, keywords, countries }: { gmail: GmailStatus; keywords: string[]; countries: string[] }) {
