@@ -91,7 +91,7 @@ async function readCapped(res: Response, maxBytes: number, label: string): Promi
 }
 
 /** Fetches text with timeout, retries on network errors, 429 and 5xx, and a size cap. */
-export async function fetchText(url: string, opts: FetchOptions): Promise<{ status: number; text: string; headers: Headers }> {
+export async function fetchText(url: string, opts: FetchOptions): Promise<{ status: number; text: string; headers: Headers; url?: string }> {
   const attempts = Math.max(1, opts.attempts ?? 3);
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
   let lastError: ProviderError | null = null;
@@ -120,7 +120,7 @@ export async function fetchText(url: string, opts: FetchOptions): Promise<{ stat
         throw lastError;
       }
       const text = await readCapped(res, maxBytes, opts.label);
-      return { status: res.status, text, headers: res.headers };
+      return { status: res.status, text, headers: res.headers, url: res.url || undefined };
     } catch (err) {
       if (err instanceof ProviderError) throw err;
       const aborted = err instanceof Error && err.name === "AbortError";

@@ -12,7 +12,7 @@ import { contactsFromAdvert, recruitmentEmailsOnPage, registrableDomain } from "
 import { notify } from "@/lib/notifications/notify";
 
 /** Job boards that host many employers: an address on their pages is the platform's, not the employer's. */
-const SHARED_HOSTS = new Set(["workable.com", "greenhouse.io", "lever.co", "linkedin.com", "indeed.com", "jooble.org", "adzuna.co.uk", "adzuna.com", "bayt.com", "gulftalent.com", "naukrigulf.com", "smartrecruiters.com", "myworkdayjobs.com", "recruitee.com"]);
+const SHARED_HOSTS = new Set(["workable.com", "greenhouse.io", "lever.co", "linkedin.com", "indeed.com", "jooble.org", "adzuna.co.uk", "adzuna.com", "bayt.com", "gulftalent.com", "naukrigulf.com", "smartrecruiters.com", "myworkdayjobs.com", "recruitee.com", "careers-page.com", "selectminds.com", "oraclecloud.com"]);
 
 interface JobForContacts {
   id: string;

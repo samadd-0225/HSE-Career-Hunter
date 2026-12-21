@@ -22,6 +22,9 @@ import { WORKABLE_ACCOUNT_RE } from "./providers/workable";
 import { RECRUITEE_COMPANY_RE } from "./providers/recruitee";
 import { SMARTRECRUITERS_COMPANY_RE } from "./providers/smartrecruiters";
 import { oracleSiteFromUrl } from "./providers/oracle-cx";
+import { manatalSlugFromUrl } from "./providers/manatal";
+import { SELECTMINDS_HOST_RE } from "./providers/selectminds";
+import { feedJobs, jobFeedLinksInHtml } from "./providers/json-feed";
 import type { SourceConfig } from "./registry";
 
 export interface CompanyLine {
@@ -65,6 +68,9 @@ export function boardFromUrl(input: string, company?: string): SourceConfig | nu
   const oracle = oracleSiteFromUrl(input);
   if (oracle) return { provider: "oracle_cx", host: oracle.host, site: oracle.site, company: co };
   if ((host === "jobs.smartrecruiters.com" || host === "careers.smartrecruiters.com") && SMARTRECRUITERS_COMPANY_RE.test(first)) return { provider: "smartrecruiters", company_id: first, company: co };
+  const manatal = manatalSlugFromUrl(input);
+  if (manatal) return { provider: "manatal", slug: manatal, company: co };
+  if (SELECTMINDS_HOST_RE.test(host)) return { provider: "selectminds", host, company: co };
   return null;
 }
 
@@ -74,7 +80,7 @@ export function boardLinksInHtml(html: string): string[] {
   const re = /(?:href|src|data-url)\s*=\s*["']([^"']+)["']/gi;
   for (const m of html.matchAll(re)) {
     const href = decodeEntities(m[1]);
-    if (/greenhouse\.io|lever\.co|workable\.com|recruitee\.com|smartrecruiters\.com|oraclecloud\.com\/hcmUI\/CandidateExperience/i.test(href) && /^https?:\/\//i.test(href)) out.push(href);
+    if (/greenhouse\.io|lever\.co|workable\.com\/(?!candidate-privacy)|[a-z0-9-]\.workable\.com|recruitee\.com|smartrecruiters\.com|careers-page\.com\/[a-z0-9]|selectminds\.com|oraclecloud\.com\/hcmUI\/CandidateExperience/i.test(href) && /^https?:\/\//i.test(href)) out.push(href);
     if (out.length > 50) break;
   }
   return out;
@@ -99,10 +105,14 @@ export async function detectFromUrl(input: string, company: string | null): Prom
   if (direct) return { ok: true, config: direct, how: `job board on ${v.url.hostname}` };
   if (!(await robotsAllows(v.url))) return { ok: false, reason: `${v.url.hostname} doesn't allow automated reading (robots.txt), so it can't be added. Set a job alert on the site instead.` };
   let html = "";
+  let finalUrl = v.url.toString();
   try {
     const res = await fetchText(v.url.toString(), { label: v.url.hostname, attempts: 2, headers: { Accept: "text/html,application/xhtml+xml" } });
+    if (res.status === 403 && /cloudflare|attention required|access denied|captcha/i.test(res.text.slice(0, 5000)))
+      return { ok: false, reason: `${v.url.hostname} blocks automated reading, so the app can't read it. Set a job alert on the site instead, sent to your Gmail.` };
     if (res.status >= 400) return { ok: false, reason: `${v.url.hostname} answered HTTP ${res.status}. Check the address.` };
     html = res.text;
+    finalUrl = res.url ?? v.url.toString();
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : `${v.url.hostname} could not be opened.` };
   }
@@ -110,6 +120,17 @@ export async function detectFromUrl(input: string, company: string | null): Prom
   for (const link of boardLinksInHtml(html)) {
     const board = boardFromUrl(link, name ?? undefined);
     if (board) return { ok: true, config: board, how: `the careers page links to its job board (${new URL(link).hostname})` };
+  }
+  // A jobs page that loads its whole job list from one JSON file on the same site.
+  for (const feed of jobFeedLinksInHtml(html, finalUrl)) {
+    try {
+      const fv = validatePublicUrl(feed);
+      if (!fv.ok || !(await robotsAllows(fv.url))) continue;
+      const jobs = feedJobs(await fetchJson<unknown>(fv.url.toString(), { label: fv.url.hostname, attempts: 1, timeoutMs: 10_000, maxBytes: 10 * 1024 * 1024 }));
+      if (jobs) return { ok: true, config: { provider: "json_feed", url: fv.url.toString(), company: name ?? undefined }, how: "the jobs page loads its job list from one file, which the app reads" };
+    } catch {
+      // Not a job list; keep looking.
+    }
   }
   if (extractJobPostings(html).length > 0) return { ok: true, config: { provider: "career_page", url: v.url.toString(), company: name ?? undefined }, how: "the page publishes structured job data" };
   // Keep a company path (multi-brand or shared career hosts); drop search pages and query strings.

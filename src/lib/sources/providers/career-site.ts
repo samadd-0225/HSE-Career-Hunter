@@ -172,8 +172,12 @@ export class CareerSiteProvider implements JobSourceProvider {
   async healthCheck(): Promise<HealthResult> {
     const { entries, sitemapsRead } = await this.sitemapEntries();
     if (!sitemapsRead) return { ok: false, message: "The site has no sitemap the app may read, so its jobs can't be found automatically. Open the site yourself, or set job alerts on it." };
+    // An empty job sitemap (e.g. SuccessFactors with no openings today) still works once jobs are posted.
+    if (!entries.length) return { ok: true, message: "The site's job sitemap is empty today (no open jobs). The app checks it again on every run." };
     const jobs = entries.filter((e) => isJobPageUrl(e.loc)).length;
-    return jobs ? { ok: true, message: `The sitemap lists ${jobs} job pages.` } : { ok: false, message: "The sitemap lists no job pages." };
+    return jobs
+      ? { ok: true, message: `The sitemap lists ${jobs} job pages.` }
+      : { ok: false, message: "The sitemap lists no job pages right now. The site may have no openings, or it shows jobs in a way the app can't read. Try again later, or set a job alert." };
   }
 
   async searchJobs(queries: SearchQuery[], options: SearchOptions): Promise<ProviderSearchResult> {
