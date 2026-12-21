@@ -15,6 +15,9 @@ import { RECRUITEE_COMPANY_RE, RecruiteeProvider } from "./providers/recruitee";
 import { LinkedInAlertsProvider } from "./providers/linkedin-alerts";
 import { BoardAlertsProvider } from "./providers/board-alerts";
 import { SMARTRECRUITERS_COMPANY_RE, SmartRecruitersProvider } from "./providers/smartrecruiters";
+import { MANATAL_SLUG_RE, ManatalProvider } from "./providers/manatal";
+import { SELECTMINDS_HOST_RE, SelectMindsProvider } from "./providers/selectminds";
+import { JsonFeedProvider } from "./providers/json-feed";
 import { CareerSiteProvider } from "./providers/career-site";
 import { ORACLE_SITE_RE, OracleCxProvider } from "./providers/oracle-cx";
 import { validatePublicUrl } from "./http";
@@ -45,6 +48,9 @@ export const sourceConfigSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("recruitee"), company_slug: z.string().trim().regex(RECRUITEE_COMPANY_RE, "Use the name from <company>.recruitee.com."), company }),
   z.object({ provider: z.literal("smartrecruiters"), company_id: z.string().trim().regex(SMARTRECRUITERS_COMPANY_RE, "Use the name from jobs.smartrecruiters.com/<company>."), company }),
   z.object({ provider: z.literal("oracle_cx"), host: z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.oraclecloud\.com$/, "Use the address of an Oracle careers site (…oraclecloud.com)."), site: z.string().trim().regex(ORACLE_SITE_RE, "Use the site number from …/sites/<site>."), company }),
+  z.object({ provider: z.literal("manatal"), slug: z.string().trim().toLowerCase().regex(MANATAL_SLUG_RE, "Use the name from careers-page.com/<name>."), company }),
+  z.object({ provider: z.literal("selectminds"), host: z.string().trim().toLowerCase().regex(SELECTMINDS_HOST_RE, "Use the address of a …selectminds.com job site."), company }),
+  z.object({ provider: z.literal("json_feed"), url: publicUrl, company }),
   z.object({ provider: z.literal("career_site"), url: publicUrl, sitemap: publicUrl.optional(), company }),
   z.object({ provider: z.literal("linkedin_alerts") }),
   z.object({ provider: z.literal("board_alerts") }),
@@ -65,6 +71,9 @@ export const SOURCE_TYPE_FOR: Record<SourceConfig["provider"], string> = {
   smartrecruiters: "ats",
   career_site: "career_page",
   oracle_cx: "ats",
+  manatal: "ats",
+  selectminds: "career_page",
+  json_feed: "career_page",
   linkedin_alerts: "api",
   board_alerts: "api",
   rss: "rss",
@@ -90,6 +99,12 @@ export function displayNameFor(c: SourceConfig): string {
       return `SmartRecruiters: ${c.company ?? c.company_id}`;
     case "oracle_cx":
       return `Oracle careers: ${c.company ?? c.host}`.slice(0, 120);
+    case "manatal":
+      return `Manatal careers: ${c.company ?? c.slug}`.slice(0, 120);
+    case "selectminds":
+      return `Career site: ${c.company ?? c.host}`.slice(0, 120);
+    case "json_feed":
+      return `Career site: ${c.company ?? new URL(c.url).hostname}`.slice(0, 120);
     case "career_site":
       return `Career site: ${c.company ?? new URL(c.url).hostname}`.slice(0, 120);
     case "linkedin_alerts":
@@ -140,6 +155,14 @@ export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSour
       return new SmartRecruitersProvider(config.company_id, config.company ?? null);
     case "oracle_cx":
       return new OracleCxProvider(config.host, config.site, config.company ?? null);
+    case "manatal":
+      return new ManatalProvider(config.slug, config.company ?? null);
+    case "selectminds": {
+      const seen = Array.isArray(ctx.sourceState?.read_pages) ? (ctx.sourceState!.read_pages as unknown[]).filter((x): x is string => typeof x === "string") : [];
+      return new SelectMindsProvider(config.host, config.company ?? null, new Set(seen));
+    }
+    case "json_feed":
+      return new JsonFeedProvider(config.url, config.company ?? null);
     case "career_site": {
       const seen = Array.isArray(ctx.sourceState?.read_pages) ? (ctx.sourceState!.read_pages as unknown[]).filter((x): x is string => typeof x === "string") : [];
       return new CareerSiteProvider(config.url, config.company ?? null, config.sitemap ?? null, new Set(seen));
