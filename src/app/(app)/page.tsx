@@ -5,6 +5,7 @@ import { PageHeader, EmptyState } from "@/components/shared/page-header";
 import { JobCard } from "@/components/jobs/job-card";
 import { after } from "next/server";
 import { DEFAULT_PREFERENCES, effectiveScore, listJobs, requireUser } from "@/lib/data";
+import { APPLIED_OR_LATER } from "@/lib/tracking/statuses";
 import { runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
 import { runReminders } from "@/lib/notifications/reminders";
 import { integrationStatuses } from "@/lib/env";
@@ -74,7 +75,7 @@ export default async function OverviewPage() {
   const recent = recentCounts(jobs);
   const scores = jobs.map((j) => effectiveScore(j.match));
   const min = prefs.minimum_match_score;
-  const statusCount = (s: string[]) => (apps ?? []).filter((a) => s.includes(a.status)).length;
+  const statusCount = (s: readonly string[]) => (apps ?? []).filter((a) => s.includes(a.status)).length;
   const lastSuccess = (runs ?? []).find((r) => r.status === "succeeded" || r.status === "partial");
   const lastRun = (runs ?? [])[0];
   const cronConfigured = Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 32 && (process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL));
@@ -155,7 +156,7 @@ export default async function OverviewPage() {
         <Stat label="Strong matches (85%+)" value={scores.filter((s) => s !== null && s >= 85).length} icon={Star} tone="teal" />
         <Stat label="Good matches (70–84%)" value={scores.filter((s) => s !== null && s >= 70 && s < 85).length} icon={CheckCircle2} tone="yellow" />
         <Stat label="Applications prepared" value={statusCount(["draft_prepared", "awaiting_approval"])} icon={FileCheck2} hint={`${statusCount(["awaiting_approval"])} awaiting approval`} />
-        <Stat label="Applied (you confirmed)" value={statusCount(["applied", "interview", "assessment", "offer"])} icon={ClipboardList} tone="teal" />
+        <Stat label="Applied (you confirmed)" value={<Link href="/applied" className="hover:underline" data-testid="applied-stat">{statusCount(APPLIED_OR_LATER)}</Link>} icon={ClipboardList} tone="teal" hint="See them in Applied jobs" />
         <Stat label="Closed or expired" value={jobs.filter((j) => j.status === "closed" || j.status === "expired").length} icon={TriangleAlert} tone="cyan" />
         <Stat label="CV versions" value={docCount ?? 0} icon={Mail} tone="yellow" />
       </section>

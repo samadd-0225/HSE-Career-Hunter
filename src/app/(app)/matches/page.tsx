@@ -27,7 +27,7 @@ export default async function MatchesPage({ searchParams }: PageProps<"/matches"
         actions={<RescoreButton label="Re-analyse all" />}
       />
       <FilterBar jobs={all} filters={filters} basePath="/matches" extra={Object.keys(keep).length ? keep : undefined} />
-      <HiddenNote basePath="/matches" params={filters as Record<string, string>} hiddenRestricted={res.hiddenRestricted} hiddenNoEmail={res.hiddenNoEmail} showingRestricted={showRestricted} showingNoEmail={showNoEmail} nationality={nationalityLabel(res.nationality)} />
+      <HiddenNote basePath="/matches" params={filters as Record<string, string>} hiddenRestricted={res.hiddenRestricted} hiddenNoEmail={res.hiddenNoEmail} showingRestricted={showRestricted} showingNoEmail={showNoEmail} nationality={nationalityLabel(res.nationality)} hiddenApplied={res.hiddenApplied} />
       <JobList
         jobs={jobs}
         emptyTitle={all.length ? "No jobs match these filters" : `No jobs at ${min}% or above yet`}

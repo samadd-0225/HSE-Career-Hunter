@@ -68,7 +68,7 @@ export function FilterBar({ jobs, filters, basePath, extra }: { jobs: JobWithMat
  * Says how many jobs the owner's Settings filters hid, with links to show them.
  * `params` are the page's current query parameters.
  */
-export function HiddenNote({ basePath, params, hiddenRestricted, hiddenNoEmail, showingRestricted, showingNoEmail, nationality }: { basePath: string; params: Record<string, string>; hiddenRestricted: number; hiddenNoEmail: number; showingRestricted: boolean; showingNoEmail: boolean; nationality: string }) {
+export function HiddenNote({ basePath, params, hiddenRestricted, hiddenNoEmail, showingRestricted, showingNoEmail, nationality, hiddenApplied = 0 }: { basePath: string; params: Record<string, string>; hiddenRestricted: number; hiddenNoEmail: number; showingRestricted: boolean; showingNoEmail: boolean; nationality: string; hiddenApplied?: number }) {
   const link = (key: string, on: boolean) => {
     const p = new URLSearchParams(params);
     if (on) p.set(key, "1");
@@ -81,11 +81,13 @@ export function HiddenNote({ basePath, params, hiddenRestricted, hiddenNoEmail, 
   if (showingRestricted) parts.push(<span key="r2">Showing jobs not open to {nationality} candidates (<Link className="font-bold text-cyan-ink hover:underline" href={link("restricted", false)}>hide</Link>)</span>);
   if (hiddenNoEmail > 0) parts.push(<span key="e">{hiddenNoEmail} without an email to apply hidden (<Link className="font-bold text-cyan-ink hover:underline" href={link("noemail", true)}>show</Link>)</span>);
   if (showingNoEmail) parts.push(<span key="e2">Showing jobs without an email to apply (<Link className="font-bold text-cyan-ink hover:underline" href={link("noemail", false)}>hide</Link>)</span>);
+  const settings = parts.length > 0;
+  if (hiddenApplied > 0) parts.push(<span key="a" data-testid="applied-note">{hiddenApplied} you applied to {hiddenApplied === 1 ? "is" : "are"} in <Link className="font-bold text-cyan-ink hover:underline" href="/applied">Applied jobs</Link></span>);
   if (parts.length === 0) return null;
   return (
     <p className="flex flex-wrap gap-x-4 gap-y-1 rounded-2xl border border-border bg-white/70 px-4 py-2 text-xs text-muted-foreground" data-testid="hidden-note">
       {parts}
-      <Link className="font-bold text-cyan-ink hover:underline" href="/settings">Change in Settings</Link>
+      {settings && <Link className="font-bold text-cyan-ink hover:underline" href="/settings">Change in Settings</Link>}
     </p>
   );
 }

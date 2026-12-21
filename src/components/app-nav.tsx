@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, Search, Star, Briefcase, Users, PenLine, ClipboardList, Activity, Plug, UserRound, Mail, Settings, Menu, Bell,
+  LayoutDashboard, Search, Star, Briefcase, Users, PenLine, ClipboardList, Activity, Plug, UserRound, Mail, Settings, Menu, Bell, CheckSquare,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ export const NAV_ITEMS = [
   { href: "/discover", label: "Discover Jobs", icon: Search },
   { href: "/matches", label: "Best Matches (70%+)", icon: Star },
   { href: "/opportunities", label: "All Opportunities", icon: Briefcase },
+  { href: "/applied", label: "Applied Jobs", icon: CheckSquare },
   { href: "/recruiters", label: "Recruiters", icon: Users },
   { href: "/writer", label: "Application Writer", icon: PenLine },
   { href: "/applications", label: "My Applications", icon: ClipboardList },

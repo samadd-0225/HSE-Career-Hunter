@@ -3,6 +3,7 @@ import { ExternalLink, MapPin, CalendarDays, Building2, Home, Banknote, Send, Fi
 import { Button } from "@/components/ui/button";
 import { ClassificationPill, EligibilityPill, ScoreRing } from "./score";
 import { RescoreButton } from "./rescore-button";
+import { AppliedToggle } from "./applied-toggle";
 import { effectiveScore, type JobWithMatch } from "@/lib/data";
 import { formatDate, safeHref } from "@/lib/format";
 
@@ -44,6 +45,7 @@ export function JobCard({ job }: { job: JobWithMatch }) {
         )}
         <RescoreButton jobId={job.id} />
         <Button asChild size="sm"><Link href={`/jobs/${job.id}#application`}><FileText />Prepare application</Link></Button>
+        <AppliedToggle jobId={job.id} />
       </div>
     </article>
   );

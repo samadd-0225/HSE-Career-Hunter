@@ -4,17 +4,19 @@ import { MobileNav, Sidebar } from "@/components/app-nav";
 import { Button } from "@/components/ui/button";
 import { getPreferences, getProfile, listJobs, requireUser } from "@/lib/data";
 import { signOut } from "@/app/actions/auth";
+import { APPLIED_OR_LATER } from "@/lib/tracking/statuses";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const { user, db } = await requireUser();
-  const [profile, prefs, best, { count: unread }] = await Promise.all([
+  const [profile, prefs, best, { count: unread }, { data: appRows }] = await Promise.all([
     getProfile(),
     getPreferences(),
     listJobs({ minScore: 70, limit: 1000 }),
     db.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
+    db.from("applications").select("status").in("status", APPLIED_OR_LATER),
   ]);
   const minScore = prefs.minimum_match_score;
-  const counts = { "/matches": best.filter((j) => (j.match?.manual_score ?? j.match?.score ?? 0) >= minScore).length, "/notifications": unread ?? 0 };
+  const counts = { "/matches": best.filter((j) => (j.match?.manual_score ?? j.match?.score ?? 0) >= minScore).length, "/notifications": unread ?? 0, "/applied": (appRows ?? []).length };
   const name = profile.full_name || user.email || "Your account";
   const initials = name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
