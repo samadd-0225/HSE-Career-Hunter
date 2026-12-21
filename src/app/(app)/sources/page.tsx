@@ -8,6 +8,8 @@ import { AUTO_KEYWORD_SET_NAME } from "@/lib/autopilot/plan";
 import { ADZUNA_COUNTRIES, ADZUNA_DAILY_LIMIT } from "@/lib/sources/providers/adzuna";
 import { JOOBLE_DAILY_LIMIT, joobleRegions } from "@/lib/sources/providers/jooble";
 import { LinkedInPanel } from "@/components/linkedin/linkedin-panel";
+import { CoverageCard } from "@/components/sources/coverage-card";
+import { countryCoverage } from "@/lib/sources/coverage";
 import { gmailStatus } from "@/lib/gmail/client";
 
 export const metadata = { title: "Job Sources" };
@@ -61,6 +63,8 @@ export default async function SourcesPage() {
           </p>
         )}
       </section>
+
+      <CoverageCard rows={countryCoverage(prefs.preferred_countries.slice(0, 8), (sources ?? []) as never)} linkedInOn={gmail.state === "connected" && gmail.readAlerts} />
 
       <LinkedInPanel
         gmail={gmail}
