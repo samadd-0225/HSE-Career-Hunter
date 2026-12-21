@@ -12,6 +12,8 @@ import { CV_TYPE_LABELS, type CvType } from "@/lib/matching/engine";
 import { formatDate, formatDateTime, safeHref } from "@/lib/format";
 import { TrackJobButton } from "@/components/applications/tracking-controls";
 import { STATUS_LABEL, type AppStatus } from "@/lib/tracking/statuses";
+import { applyRoute, companyEmails, companyKey } from "@/lib/jobs/apply";
+import { HowToApply } from "@/components/jobs/how-to-apply";
 
 export const metadata = { title: "Job" };
 
@@ -36,6 +38,12 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
     db.from("applications").select("id, status").eq("job_id", id).maybeSingle<{ id: string; status: string }>(),
   ]);
   if (!job) notFound();
+  // Other adverts from the same company, for an email it gave there.
+  const firstWord = (job.company ?? "").split(/\s+/).find((w) => w.replace(/[^a-z0-9]/gi, "").length >= 3)?.replace(/[%_\\]/g, "");
+  const { data: sameCompany } = companyKey(job.company) && firstWord
+    ? await db.from("jobs").select("id, company, description, application_email, source_kind, source_name, job_url").ilike("company", `%${firstWord}%`).limit(300)
+    : { data: [] };
+  const route = applyRoute(job, ((contacts ?? []) as { email: string | null }[]).map((c) => c.email).filter((e): e is string => !!e), companyEmails((sameCompany ?? []) as never));
   const score = effectiveScore(match ?? null);
   const href = safeHref(job.job_url);
   const email = match
@@ -173,6 +181,8 @@ export default async function JobPage({ params }: PageProps<"/jobs/[id]">) {
               <Fact label="Posted" value={job.posted_at ? formatDate(job.posted_at) : null} />
             </dl>
           </section>
+
+          <HowToApply route={route} jobId={job.id} />
 
           <section className="glass space-y-3 p-6">
             <h2 className="text-lg">Recruiter contact</h2>

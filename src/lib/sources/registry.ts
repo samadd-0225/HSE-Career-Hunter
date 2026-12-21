@@ -14,6 +14,8 @@ import { WORKABLE_ACCOUNT_RE, WorkableProvider } from "./providers/workable";
 import { RECRUITEE_COMPANY_RE, RecruiteeProvider } from "./providers/recruitee";
 import { LinkedInAlertsProvider } from "./providers/linkedin-alerts";
 import { BoardAlertsProvider } from "./providers/board-alerts";
+import { SMARTRECRUITERS_COMPANY_RE, SmartRecruitersProvider } from "./providers/smartrecruiters";
+import { CareerSiteProvider } from "./providers/career-site";
 import { validatePublicUrl } from "./http";
 import type { ProviderContext } from "./common";
 import type { JobSourceProvider } from "./types";
@@ -29,12 +31,19 @@ const publicUrl = z
   });
 
 export const sourceConfigSchema = z.discriminatedUnion("provider", [
-  z.object({ provider: z.literal("jooble"), region: z.string().trim().toLowerCase().regex(/^[a-z]{2}$/, "Use a two-letter country code such as ae.") }),
+  z.object({
+    provider: z.literal("jooble"),
+    region: z.string().trim().toLowerCase().regex(/^[a-z]{2}$/, "Use a two-letter country code such as ae."),
+    /** Searches this place with that country's key (e.g. the UAE site for Qatar), when the place has no Jooble key of its own. */
+    location: z.string().trim().min(1).max(60).optional(),
+  }),
   z.object({ provider: z.literal("adzuna"), country: z.string().trim().toLowerCase().refine((c) => c in ADZUNA_COUNTRIES, "Adzuna does not cover that country.") }),
   z.object({ provider: z.literal("greenhouse"), board_token: z.string().trim().regex(BOARD_TOKEN_RE, "Board tokens are letters, numbers, - and _ (from boards.greenhouse.io/<token>)."), company }),
   z.object({ provider: z.literal("lever"), site: z.string().trim().regex(LEVER_SITE_RE, "Use the site name from jobs.lever.co/<site>."), region: z.enum(["global", "eu"]).default("global"), company }),
   z.object({ provider: z.literal("workable"), account: z.string().trim().regex(WORKABLE_ACCOUNT_RE, "Use the account name from apply.workable.com/<account>."), company }),
   z.object({ provider: z.literal("recruitee"), company_slug: z.string().trim().regex(RECRUITEE_COMPANY_RE, "Use the name from <company>.recruitee.com."), company }),
+  z.object({ provider: z.literal("smartrecruiters"), company_id: z.string().trim().regex(SMARTRECRUITERS_COMPANY_RE, "Use the name from jobs.smartrecruiters.com/<company>."), company }),
+  z.object({ provider: z.literal("career_site"), url: publicUrl, sitemap: publicUrl.optional(), company }),
   z.object({ provider: z.literal("linkedin_alerts") }),
   z.object({ provider: z.literal("board_alerts") }),
   z.object({ provider: z.literal("rss"), url: publicUrl, label: z.string().trim().max(120).optional() }),
@@ -51,6 +60,8 @@ export const SOURCE_TYPE_FOR: Record<SourceConfig["provider"], string> = {
   lever: "ats",
   workable: "ats",
   recruitee: "ats",
+  smartrecruiters: "ats",
+  career_site: "career_page",
   linkedin_alerts: "api",
   board_alerts: "api",
   rss: "rss",
@@ -61,7 +72,7 @@ export const SOURCE_TYPE_FOR: Record<SourceConfig["provider"], string> = {
 export function displayNameFor(c: SourceConfig): string {
   switch (c.provider) {
     case "jooble":
-      return `Jooble (${c.region.toUpperCase()})`;
+      return c.location ? `Jooble (${c.region.toUpperCase()}) · ${c.location}` : `Jooble (${c.region.toUpperCase()})`;
     case "adzuna":
       return `Adzuna (${c.country.toUpperCase()})`;
     case "greenhouse":
@@ -72,6 +83,10 @@ export function displayNameFor(c: SourceConfig): string {
       return `Workable: ${c.company ?? c.account}`;
     case "recruitee":
       return `Recruitee: ${c.company ?? c.company_slug}`;
+    case "smartrecruiters":
+      return `SmartRecruiters: ${c.company ?? c.company_id}`;
+    case "career_site":
+      return `Career site: ${c.company ?? new URL(c.url).hostname}`.slice(0, 120);
     case "linkedin_alerts":
       return "LinkedIn (job alerts in Gmail)";
     case "board_alerts":
@@ -92,6 +107,7 @@ export interface StoredSource {
   source_type: string;
   enabled: boolean;
   configuration: Record<string, unknown>;
+  last_result?: Record<string, unknown> | null;
 }
 
 /** Reads a stored source's configuration. Returns null for sources that are not fetched (pasted posts, saved searches). */
@@ -104,7 +120,7 @@ export function parseStoredConfig(s: StoredSource): { ok: true; config: SourceCo
 export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSourceProvider | null {
   switch (config.provider) {
     case "jooble":
-      return new JoobleProvider(config.region, ctx);
+      return new JoobleProvider(config.region, ctx, config.location ?? null);
     case "adzuna":
       return new AdzunaProvider(config.country, ctx);
     case "greenhouse":
@@ -115,6 +131,12 @@ export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSour
       return new WorkableProvider(config.account, config.company ?? null);
     case "recruitee":
       return new RecruiteeProvider(config.company_slug, config.company ?? null);
+    case "smartrecruiters":
+      return new SmartRecruitersProvider(config.company_id, config.company ?? null);
+    case "career_site": {
+      const seen = Array.isArray(ctx.sourceState?.read_pages) ? (ctx.sourceState!.read_pages as unknown[]).filter((x): x is string => typeof x === "string") : [];
+      return new CareerSiteProvider(config.url, config.company ?? null, config.sitemap ?? null, new Set(seen));
+    }
     case "linkedin_alerts":
       return new LinkedInAlertsProvider(ctx);
     case "board_alerts":

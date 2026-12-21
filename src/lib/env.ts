@@ -23,7 +23,7 @@ export function isBackendConfigured(): boolean {
   return isDatabaseConfigured() && isAuthReady();
 }
 
-export type IntegrationState = "connected" | "ready" | "configured" | "awaiting_configuration" | "not_built_yet" | "optional_off";
+export type IntegrationState = "connected" | "failing" | "ready" | "configured" | "awaiting_configuration" | "not_built_yet" | "optional_off";
 
 export interface IntegrationStatus {
   key: string;
@@ -32,6 +32,17 @@ export interface IntegrationStatus {
   detail: string;
   phase: number;
   envVars: string[];
+}
+
+/** Country codes that have a Jooble key ("ae=KEY,sa=KEY" plus the single key's region). Never returns keys. */
+function joobleKeyRegions(): string[] {
+  const out = new Set<string>();
+  for (const part of (process.env.JOOBLE_API_KEYS ?? "").split(",")) {
+    const m = /^\s*([a-z]{2})\s*=\s*\S+/i.exec(part);
+    if (m) out.add(m[1].toLowerCase());
+  }
+  if (has("JOOBLE_API_KEY")) out.add((process.env.JOOBLE_API_KEY_REGION ?? "us").trim().toLowerCase() || "us");
+  return [...out];
 }
 
 export function integrationStatuses(): IntegrationStatus[] {
@@ -78,7 +89,7 @@ export function integrationStatuses(): IntegrationStatus[] {
       name: "Jooble API",
       state: joobleConfigured ? "configured" : "awaiting_configuration",
       detail: joobleConfigured
-        ? "Key present. Add a Jooble source for each country your keys cover. 100 requests a day per key, counted by the app."
+        ? `Keys for: ${joobleKeyRegions().join(", ").toUpperCase() || "one country"}. The app adds a Jooble source for each. 100 requests a day per key, counted by the app.`
         : "Add JOOBLE_API_KEY (and JOOBLE_API_KEY_REGION) or JOOBLE_API_KEYS=\"ae=KEY,sa=KEY\". Each Jooble country site issues its own key.",
       phase: 2,
       envVars: ["JOOBLE_API_KEY", "JOOBLE_API_KEY_REGION", "JOOBLE_API_KEYS"],
@@ -103,9 +114,9 @@ export function integrationStatuses(): IntegrationStatus[] {
     },
     {
       key: "saved_search",
-      name: "LinkedIn and Indeed saved searches",
+      name: "LinkedIn, Indeed and Gulf job sites",
       state: "ready",
-      detail: "Not directly integrated. They are saved as links that you open yourself, because LinkedIn and Indeed don't allow automated collection.",
+      detail: "Their sites can't be read by apps, so the app reads the job-alert emails they send to your Gmail (see the box above). The LinkedIn search links open in your browser.",
       phase: 2,
       envVars: [],
     },

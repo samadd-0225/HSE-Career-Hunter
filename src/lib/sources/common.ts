@@ -23,6 +23,8 @@ export interface ProviderContext {
   reserve: ReserveRequest;
   /** Throws ProviderError("not_configured") when Gmail isn't connected with read permission. */
   gmailAlerts?: () => Promise<GmailAlertReader>;
+  /** What this source's previous run kept in `state`. */
+  sourceState?: Record<string, unknown> | null;
 }
 
 /** No accounting (used by health checks and tests). */

@@ -6,7 +6,7 @@
 import { fetchText } from "./http";
 
 const AGENT_TOKEN = "hsecareerhunter";
-const cache = new Map<string, { at: number; rules: Rule[] | "allow_all" | "deny_all" }>();
+const cache = new Map<string, { at: number; rules: Rule[] | "allow_all" | "deny_all"; sitemaps: string[] }>();
 const TTL_MS = 60 * 60 * 1000;
 
 interface Rule {
@@ -61,24 +61,47 @@ export function isPathAllowed(rules: Rule[], pathWithQuery: string): boolean {
   return best ? best.allow : true;
 }
 
-/** True when robots.txt allows this crawler to fetch the URL. */
-export async function robotsAllows(url: URL): Promise<boolean> {
-  const origin = url.origin;
+/** "Sitemap:" lines (they apply to every crawler). */
+export function parseSitemapLines(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*sitemap\s*:\s*(\S+)/i.exec(line);
+    if (m && /^https?:\/\//i.test(m[1]) && !out.includes(m[1])) out.push(m[1]);
+  }
+  return out.slice(0, 20);
+}
+
+async function load(origin: string) {
   let entry = cache.get(origin);
   if (!entry || Date.now() - entry.at > TTL_MS) {
     let rules: Rule[] | "allow_all" | "deny_all";
+    let sitemaps: string[] = [];
     try {
       const { status, text } = await fetchText(`${origin}/robots.txt`, { label: "robots.txt", attempts: 2, timeoutMs: 8000, maxBytes: 512 * 1024 });
       // RFC 9309: 4xx means no restrictions; 5xx/unreachable means assume disallowed.
       if (status >= 400 && status < 500) rules = "allow_all";
       else if (status >= 500) rules = "deny_all";
-      else rules = parseRobots(text);
+      else {
+        rules = parseRobots(text);
+        sitemaps = parseSitemapLines(text);
+      }
     } catch {
       rules = "deny_all";
     }
-    entry = { at: Date.now(), rules };
+    entry = { at: Date.now(), rules, sitemaps };
     cache.set(origin, entry);
   }
+  return entry;
+}
+
+/** Sitemaps the site lists in robots.txt (empty when none or unreadable). */
+export async function robotsSitemaps(origin: string): Promise<string[]> {
+  return (await load(origin)).sitemaps;
+}
+
+/** True when robots.txt allows this crawler to fetch the URL. */
+export async function robotsAllows(url: URL): Promise<boolean> {
+  const entry = await load(url.origin);
   if (entry.rules === "allow_all") return true;
   if (entry.rules === "deny_all") return false;
   return isPathAllowed(entry.rules, url.pathname + url.search);
