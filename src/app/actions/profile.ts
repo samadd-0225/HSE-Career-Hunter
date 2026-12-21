@@ -110,6 +110,7 @@ const prefsSchema = z.object({
   max_job_age_days: z.number().int().min(1).max(60),
   hide_restricted_jobs: z.boolean(),
   only_jobs_with_email: z.boolean(),
+  show_company_site_jobs: z.boolean().default(true),
   excluded_title_terms: z.array(z.string().trim().min(2).max(80)).max(60),
 });
 

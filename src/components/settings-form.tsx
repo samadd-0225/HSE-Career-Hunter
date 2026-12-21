@@ -29,6 +29,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
   const [maxAge, setMaxAge] = useState(prefs.max_job_age_days ?? 15);
   const [hideRestricted, setHideRestricted] = useState(prefs.hide_restricted_jobs ?? true);
   const [onlyEmail, setOnlyEmail] = useState(prefs.only_jobs_with_email ?? true);
+  const [companySite, setCompanySite] = useState(prefs.show_company_site_jobs ?? true);
   const [excludedTitles, setExcludedTitles] = useState((prefs.excluded_title_terms ?? []).join("\n"));
   const [pending, start] = useTransition();
 
@@ -38,7 +39,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes, monitoring_enabled: monitoring, monitoring_interval_minutes: interval, max_job_age_days: maxAge, hide_restricted_jobs: hideRestricted, only_jobs_with_email: onlyEmail, excluded_title_terms: lines(excludedTitles) });
+          const res = await savePreferences({ minimum_match_score: min, show_below_minimum: showBelow, preferred_countries: lines(preferred), excluded_countries: lines(excluded), email_notifications: emailNotes, monitoring_enabled: monitoring, monitoring_interval_minutes: interval, max_job_age_days: maxAge, hide_restricted_jobs: hideRestricted, only_jobs_with_email: onlyEmail, show_company_site_jobs: companySite, excluded_title_terms: lines(excludedTitles) });
           if (res.ok) toast.success(res.message ?? "Saved");
           else toast.error(res.error);
           router.refresh();
@@ -87,7 +88,12 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
           <Switch id="only-email" checked={onlyEmail} onCheckedChange={setOnlyEmail} />
           Only show jobs with an email address to apply to
         </label>
-        <p className="pl-12 text-xs text-muted-foreground">Hides jobs where the advert gives no email (for example, apply-on-website or LinkedIn jobs). Each list shows how many were hidden, with a link to see them.</p>
+        <p className="pl-12 text-xs text-muted-foreground">Hides jobs where the advert gives no email (for example, LinkedIn or Indeed jobs). An email the same company gave in another of its adverts counts. Each list shows how many were hidden, with a link to see them.</p>
+        <label className="flex items-center gap-3 pl-12 text-sm">
+          <Switch id="company-site" checked={companySite} onCheckedChange={setCompanySite} disabled={!onlyEmail} />
+          But still show jobs from companies&apos; own career sites
+        </label>
+        <p className="pl-24 text-xs text-muted-foreground">These have no email because you apply on the company&apos;s site. Each one shows how to apply.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-center">
         <label className="flex items-center gap-3 text-sm">

@@ -43,6 +43,9 @@ export const CURATED_BOARDS: { config: SourceConfig; countries: string[]; eviden
   },
 ];
 
+/** Gulf countries that a UAE or Saudi Jooble key can search by place name. */
+export const NEARBY_GULF = ["qa", "om", "kw", "bh"];
+
 const ROLE_WORD = /\b(?:engineer|officer|consultant|specialist|advis[eo]r|supervisor|coordinator|manager|inspector|lead|analyst|auditor|practitioner)\b/i;
 const HSE_WORD = /\b(?:hse|ehs|she|hsse|qhse|hseq|safety|environment(?:al)?|health|e&s|esg|sustainability)\b/i;
 
@@ -105,6 +108,15 @@ export function autoSources(preferredCountries: string[], avail: SourceAvailabil
 
   const usableJooble = avail.joobleRegions.filter((r) => wants(countryNameFromCode(r)));
   for (const region of usableJooble) sources.push({ provider: "jooble", region });
+  // Gulf countries with no Jooble key of their own are searched through a Gulf key the
+  // owner has (the UAE site, then the Saudi one), which also lists jobs in nearby countries.
+  const gulfKey = ["ae", "sa"].find((r) => avail.joobleRegions.includes(r));
+  if (gulfKey) {
+    for (const code of NEARBY_GULF) {
+      const country = countryNameFromCode(code);
+      if (country && wanted.has(country.toLowerCase()) && !avail.joobleRegions.includes(code)) sources.push({ provider: "jooble", region: gulfKey, location: country });
+    }
+  }
   if (usableJooble.length === 0) {
     const missing = preferredCountries.filter((c) => ["Saudi Arabia", "United Arab Emirates", "Qatar", "Pakistan"].includes(c)).map((c) => countryCodeFromName(c)).filter(Boolean);
     if (missing.length) notes.push(`Jooble keys only search their own country. Keys from ${missing.map((m) => `${m}.jooble.org`).join(", ")} would add Jooble searches for those countries.`);

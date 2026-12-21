@@ -270,7 +270,8 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
     try {
       const parsed = parseStoredConfig(source);
       if (!parsed.ok) throw new ProviderError("invalid_config", parsed.error);
-      const provider = providerFor(parsed.config, ctx);
+      const lastResult = (source.last_result ?? null) as { state?: Record<string, unknown> } | null;
+      const provider = providerFor(parsed.config, { ...ctx, sourceState: lastResult?.state ?? null });
       if (!provider) continue;
       if (!provider.isConfigured()) {
         result.status = "skipped";
@@ -331,7 +332,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
         result.new_jobs++;
         if (match.score >= opts.minimumScore) goodMatches.push({ jobId: inserted.id, title: job.title, company: job.company, location: job.location ?? job.country, country: job.country ?? null, score: match.score });
       }
-      await db.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5) } }).eq("id", source.id).eq("user_id", userId);
+      await db.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5), ...(found.state ? { state: found.state } : {}) } }).eq("id", source.id).eq("user_id", userId);
     } catch (e) {
       if (e instanceof ProviderError && e.kind === "not_configured") {
         // Waiting on a permission or setting, not a failure: no alerts, no error badge.

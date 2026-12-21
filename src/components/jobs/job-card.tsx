@@ -18,7 +18,8 @@ export function JobCard({ job }: { job: JobWithMatch }) {
           <EligibilityPill status={job.match?.eligibility_status} />
           <span className="pill-grey">{job.source_name}</span>
           {job.match?.manual_score != null && <span className="pill-grey">Your score</span>}
-          {job.apply_email && <span className="pill-teal inline-flex items-center gap-1" data-testid="email-pill"><Mail className="size-3" />Email to apply</span>}
+          {job.apply_email && <span className="pill-teal inline-flex items-center gap-1" data-testid="email-pill" title={job.apply_route?.kind === "email" && job.apply_route.from === "company" ? "From the same company's other advert" : undefined}><Mail className="size-3" />Email to apply{job.apply_route?.kind === "email" && job.apply_route.from === "company" ? " (company's)" : ""}</span>}
+          {!job.apply_email && job.apply_route?.kind === "company_site" && <span className="pill-cyan inline-flex items-center gap-1" data-testid="company-site-pill"><Building2 className="size-3" />Apply on company site</span>}
           {job.region_block && <span className="pill-red inline-flex items-center gap-1" title={job.region_block}><Ban className="size-3" />Not open to you</span>}
         </div>
         <h3 className="text-lg leading-snug">

@@ -60,6 +60,8 @@ export interface ProviderSearchResult {
   requestsMade: number;
   /** Non-fatal notes, e.g. "stopped at page 2: daily limit reached". */
   notes: string[];
+  /** Small memory kept for the next run of the same source (e.g. pages already read). */
+  state?: Record<string, unknown>;
 }
 
 export interface HealthResult {

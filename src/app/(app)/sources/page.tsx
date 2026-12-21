@@ -3,12 +3,15 @@ import { IntegrationList } from "@/components/shared/integration-list";
 import { AddSourceForm, KeywordActions, KeywordForm, RunSearchPanel, SourceActions } from "@/components/sources/source-tools";
 import { getPreferences, requireUser } from "@/lib/data";
 import { integrationStatuses } from "@/lib/env";
+import { applyLiveStatus, type LiveRunRow, type LiveSourceRow } from "@/lib/integration-live";
 import { formatDateTime, safeHref } from "@/lib/format";
 import { AUTO_KEYWORD_SET_NAME } from "@/lib/autopilot/plan";
 import { ADZUNA_COUNTRIES, ADZUNA_DAILY_LIMIT } from "@/lib/sources/providers/adzuna";
 import { JOOBLE_DAILY_LIMIT, joobleRegions } from "@/lib/sources/providers/jooble";
 import { LinkedInPanel } from "@/components/linkedin/linkedin-panel";
 import { CoverageCard } from "@/components/sources/coverage-card";
+import { CompaniesCard } from "@/components/sources/companies-card";
+import { STARTER_COMPANIES } from "@/lib/sources/starter-companies";
 import { countryCoverage } from "@/lib/sources/coverage";
 import { gmailStatus } from "@/lib/gmail/client";
 
@@ -18,7 +21,7 @@ const TYPE_LABEL: Record<string, string> = {
   api: "API",
   ats: "Company job board",
   rss: "Feed",
-  career_page: "Career page",
+  career_page: "Company career site",
   manual: "Pasted posts",
   saved_search: "Saved link · not directly integrated",
 };
@@ -28,14 +31,15 @@ export default async function SourcesPage() {
   const prefs = await getPreferences();
   const gmail = await gmailStatus(db, user.id);
   const today = new Date().toISOString().slice(0, 10);
-  const [{ data: sources, error }, { data: keywordSets, error: kErr }, { data: usage }] = await Promise.all([
+  const [{ data: sources, error }, { data: keywordSets, error: kErr }, { data: usage }, { data: runs }] = await Promise.all([
     db.from("job_sources").select("*").order("created_at"),
     db.from("search_queries").select("*").order("created_at"),
     db.from("provider_usage").select("bucket, requests").eq("usage_date", today),
+    db.from("monitoring_runs").select("trigger, status, started_at").order("started_at", { ascending: false }).limit(10),
   ]);
   if (error) throw new Error(error.message);
   if (kErr) throw new Error(kErr.message);
-  const items = integrationStatuses().filter((i) => !["database", "auth", "storage", "gmail", "anthropic", "scheduler"].includes(i.key));
+  const items = applyLiveStatus(integrationStatuses(), (sources ?? []) as LiveSourceRow[], (runs ?? []) as LiveRunRow[]).filter((i) => !["database", "auth", "storage", "gmail", "anthropic", "scheduler"].includes(i.key));
   const regions = joobleRegions();
   const usageRows = (usage ?? []).map((u) => ({
     bucket: u.bucket as string,
@@ -65,6 +69,8 @@ export default async function SourcesPage() {
       </section>
 
       <CoverageCard rows={countryCoverage(prefs.preferred_countries.slice(0, 8), (sources ?? []) as never)} linkedInOn={gmail.state === "connected" && gmail.readAlerts} />
+
+      <CompaniesCard starterCount={STARTER_COMPANIES.length} companySources={(sources ?? []).filter((s) => s.source_type === "ats" || s.source_type === "career_page").length} />
 
       <LinkedInPanel
         gmail={gmail}

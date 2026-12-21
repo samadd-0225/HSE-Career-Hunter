@@ -8,6 +8,7 @@ import { DEFAULT_PREFERENCES, effectiveScore, listJobs, requireUser } from "@/li
 import { runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
 import { runReminders } from "@/lib/notifications/reminders";
 import { integrationStatuses } from "@/lib/env";
+import { applyLiveStatus, type LiveRunRow, type LiveSourceRow } from "@/lib/integration-live";
 import { profileCompleteness } from "@/lib/profile";
 import { formatDateTime } from "@/lib/format";
 
@@ -65,7 +66,7 @@ export default async function OverviewPage() {
   const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }, { data: alerts }] = await Promise.all([
     db.from("applications").select("status"),
     db.from("monitoring_runs").select("started_at, completed_at, status, trigger").order("started_at", { ascending: false }).limit(20),
-    db.from("job_sources").select("display_name, enabled, last_success_at, last_error"),
+    db.from("job_sources").select("display_name, provider_name, enabled, last_success_at, last_error"),
     db.from("candidate_documents").select("id", { count: "exact", head: true }),
     db.from("notifications").select("id, title, message, related_job_id, created_at").is("read_at", null).order("created_at", { ascending: false }).limit(5),
   ]);
@@ -95,7 +96,7 @@ export default async function OverviewPage() {
     bySource.set(j.source_name, (bySource.get(j.source_name) ?? 0) + 1);
   }
   const top = (m: Map<string, number>) => Array.from(m.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, value]) => ({ label, value }));
-  const integrations = integrationStatuses();
+  const integrations = applyLiveStatus(integrationStatuses(), (sources ?? []) as LiveSourceRow[], (runs ?? []) as LiveRunRow[]);
 
   return (
     <div className="space-y-8">
@@ -210,8 +211,8 @@ export default async function OverviewPage() {
               {integrations.map((i) => (
                 <li key={i.key} className="flex items-center justify-between gap-2">
                   <span className="truncate">{i.name}</span>
-                  <span className={i.state === "connected" || i.state === "ready" ? "pill-teal" : i.state === "configured" ? "pill-cyan" : "pill-grey"}>
-                    {i.state === "connected" ? "Working" : i.state === "ready" ? "Ready" : i.state === "configured" ? "Key set" : i.state === "optional_off" ? "Off (optional)" : i.state === "not_built_yet" ? `Phase ${i.phase}` : "Needs setup"}
+                  <span className={i.state === "connected" || i.state === "ready" ? "pill-teal" : i.state === "configured" ? "pill-cyan" : i.state === "failing" ? "pill-yellow" : "pill-grey"}>
+                    {i.state === "connected" ? "Working" : i.state === "ready" ? "Ready" : i.state === "configured" ? "Key set" : i.state === "failing" ? "Failing" : i.state === "optional_off" ? "Off (optional)" : i.state === "not_built_yet" ? `Phase ${i.phase}` : "Needs setup"}
                   </span>
                 </li>
               ))}

@@ -77,9 +77,10 @@ export class JoobleProvider implements JobSourceProvider {
   constructor(
     private readonly region: string,
     private readonly ctx: ProviderContext,
+    private readonly place: string | null = null,
   ) {
     this.region = region.toLowerCase();
-    this.displayName = `Jooble (${this.region.toUpperCase()})`;
+    this.displayName = place ? `Jooble (${this.region.toUpperCase()}) · ${place}` : `Jooble (${this.region.toUpperCase()})`;
   }
 
   isConfigured(): boolean {
@@ -125,7 +126,7 @@ export class JoobleProvider implements JobSourceProvider {
   }
 
   private defaultLocation(): string {
-    return countryNameFromCode(this.region) ?? "";
+    return this.place ?? countryNameFromCode(this.region) ?? "";
   }
 
   async searchJobs(queries: SearchQuery[], options: SearchOptions): Promise<ProviderSearchResult> {
@@ -134,7 +135,7 @@ export class JoobleProvider implements JobSourceProvider {
       for (let page = 1; page <= options.maxPages; page++) {
         let res: JoobleResponse;
         try {
-          res = await this.request({ keywords: q.keyword, location: q.location ?? this.defaultLocation(), page, ResultOnPage: options.resultsPerPage });
+          res = await this.request({ keywords: q.keyword, location: this.place ?? q.location ?? this.defaultLocation(), page, ResultOnPage: options.resultsPerPage });
         } catch (e) {
           // Partial results are kept; quota exhaustion mid-run is a note, not a failure.
           if (e instanceof ProviderError && e.kind === "quota_exhausted" && out.requestsMade > 0) {
@@ -176,7 +177,7 @@ export class JoobleProvider implements JobSourceProvider {
       company: cleanLine(raw.company),
       description,
       location,
-      country: country ?? countryNameFromCode(this.region),
+      country: country ?? this.place ?? countryNameFromCode(this.region),
       city,
       jobUrl: link,
       sourceUpdatedAt: toIso(raw.updated ? `${raw.updated}`.replace(/(\.\d{3})\d+$/, "$1") + (/[zZ]|[+-]\d\d:?\d\d$/.test(raw.updated) ? "" : "Z") : null),

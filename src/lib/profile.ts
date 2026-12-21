@@ -69,6 +69,7 @@ export interface Preferences {
   max_job_age_days: number;
   hide_restricted_jobs: boolean;
   only_jobs_with_email: boolean;
+  show_company_site_jobs: boolean;
   excluded_title_terms: string[];
 }
 

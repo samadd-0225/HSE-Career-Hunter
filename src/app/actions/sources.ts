@@ -154,3 +154,72 @@ export async function addSuggestedKeywords(): Promise<ActionResult> {
   revalidatePath("/sources");
   return { ok: true, message: `Added ${rows.length} keyword set${rows.length === 1 ? "" : "s"}.` };
 }
+
+export interface CompanyAddResult {
+  line: string;
+  status: "added" | "exists" | "failed";
+  message: string;
+}
+
+export type AddCompaniesResult = { ok: true; results: CompanyAddResult[] } | { ok: false; error: string };
+
+const MAX_COMPANY_LINES = 25;
+
+/**
+ * Adds companies' own career sites from lines like "Alfanar | https://jobs.alfanar.com",
+ * a careers address, or a company name. Each is checked live before it is added.
+ */
+export async function addCompanies(text: unknown): Promise<AddCompaniesResult> {
+  if (typeof text !== "string" || text.length > 20_000) return { ok: false, error: "Paste one company or careers address per line." };
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return { ok: false, error: "Paste one company or careers address per line." };
+  if (lines.length > MAX_COMPANY_LINES) return { ok: false, error: `Up to ${MAX_COMPANY_LINES} companies at a time, please.` };
+  const { db, user } = await requireUser();
+  const results = await mapLimit(lines, 4, (line) => addOneCompany(db, user.id, line));
+  revalidatePath("/sources");
+  return { ok: true, results };
+}
+
+/** The starter list of Gulf and Pakistan employers (see src/lib/sources/starter-companies.ts). */
+export async function addStarterCompanies(): Promise<AddCompaniesResult> {
+  const { STARTER_COMPANIES } = await import("@/lib/sources/starter-companies");
+  return addCompanies(STARTER_COMPANIES.map((c) => `${c.name} | ${c.url}`).join("\n"));
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+
+async function addOneCompany(db: Awaited<ReturnType<typeof requireUser>>["db"], userId: string, line: string): Promise<CompanyAddResult> {
+  const { parseCompanyLine, detectCompany } = await import("@/lib/sources/detect");
+  const parsedLine = parseCompanyLine(line);
+  if (!parsedLine) return { line, status: "failed", message: "Couldn't read a company name or address on this line." };
+  try {
+    const found = await detectCompany(parsedLine);
+    if (!found.ok) return { line, status: "failed", message: found.reason };
+    const parsed = sourceConfigSchema.safeParse(found.config);
+    if (!parsed.success) return { line, status: "failed", message: parsed.error.issues[0]?.message ?? "Not a usable address." };
+    const provider = providerFor(parsed.data, quotaContext(db, userId));
+    if (!provider) return { line, status: "failed", message: "Not a source the app can search." };
+    const health = await provider.healthCheck();
+    if (!health.ok) return { line, status: "failed", message: health.message };
+    const { provider: providerName, ...configuration } = parsed.data;
+    const display_name = displayNameFor(parsed.data);
+    const { error } = await db.from("job_sources").insert({ user_id: userId, provider_name: providerName, display_name, source_type: SOURCE_TYPE_FOR[providerName], configuration });
+    if (error?.code === "23505") return { line, status: "exists", message: `${display_name} is already in your sources.` };
+    if (error) return { line, status: "failed", message: error.message };
+    return { line, status: "added", message: `${display_name}: ${found.how}. ${health.message}` };
+  } catch (e) {
+    return { line, status: "failed", message: e instanceof Error ? e.message : "The site could not be checked." };
+  }
+}

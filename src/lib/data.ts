@@ -7,7 +7,8 @@ import { getSessionUser } from "@/lib/auth/server";
 import { isBackendConfigured } from "@/lib/env";
 import { isOwnerEmail } from "@/lib/owner";
 import { isRecent } from "@/lib/freshness";
-import { applyEmail, hasExcludedTitle, inExcludedCountry, nationalityCountry, regionBlock } from "@/lib/jobs/availability";
+import { hasExcludedTitle, inExcludedCountry, nationalityCountry, regionBlock } from "@/lib/jobs/availability";
+import { applyRoute, companyEmails, type ApplyRoute } from "@/lib/jobs/apply";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
 
 /**
@@ -79,6 +80,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   max_job_age_days: 15,
   hide_restricted_jobs: true,
   only_jobs_with_email: true,
+  show_company_site_jobs: true,
   excluded_title_terms: [],
 };
 
@@ -152,8 +154,10 @@ export interface MatchRow {
 
 export type JobWithMatch = JobRow & {
   match: MatchRow | null;
-  /** Email address to apply to (advert or saved contact), when one is stated. */
+  /** Email address to apply to (advert, saved contact, or the same company's other advert), when one is stated. */
   apply_email?: string | null;
+  /** How to apply: email, the company's own site, a job board, or unknown. */
+  apply_route?: ApplyRoute;
   /** Why the advert is not open to the owner (nationality/region), when it says so. */
   region_block?: string | null;
 };
@@ -201,11 +205,13 @@ export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobL
     if (c.job_id && c.email) emailsByJob.set(c.job_id, [...(emailsByJob.get(c.job_id) ?? []), c.email]);
   }
   const who = { nationality: profile.nationality ?? null, country: profile.country ?? null };
+  const byCompany = companyEmails((data ?? []) as JobRow[]);
   let rows: JobWithMatch[] = (data ?? []).map((row) => {
     const { job_matches, ...job } = row as JobRow & { job_matches: MatchRow[] | MatchRow | null };
     const match = Array.isArray(job_matches) ? (job_matches[0] ?? null) : job_matches;
     const j = job as JobRow;
-    return { ...j, match, apply_email: applyEmail(j, emailsByJob.get(j.id)), region_block: regionBlock(j, who) };
+    const route = applyRoute(j, emailsByJob.get(j.id), byCompany);
+    return { ...j, match, apply_route: route, apply_email: route.kind === "email" ? route.email : null, region_block: regionBlock(j, who) };
   });
   if (maxAge !== null) {
     const now = Date.now();
@@ -226,7 +232,8 @@ export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobL
   }
   if (prefs.only_jobs_with_email && !opts.showNoEmail) {
     const before = rows.length;
-    rows = rows.filter((r) => !!r.apply_email);
+    const companySite = prefs.show_company_site_jobs ?? true;
+    rows = rows.filter((r) => !!r.apply_email || (companySite && r.apply_route?.kind === "company_site"));
     hiddenNoEmail = before - rows.length;
   }
   if ((opts.sort ?? "score") === "score") {

@@ -37,7 +37,7 @@ describe("autoSources", () => {
     expect(p.sources.find((s) => s.provider === "jooble")).toBeUndefined();
     expect(p.notes[0]).toMatch(/sa\.jooble\.org/);
     const q = autoSources(prefs, { joobleRegions: ["ae", "us"], adzunaConfigured: false, adzunaCountries: {} });
-    expect(q.sources.filter((s) => s.provider === "jooble")).toEqual([{ provider: "jooble", region: "ae" }]);
+    expect(q.sources.filter((s) => s.provider === "jooble")).toEqual([{ provider: "jooble", region: "ae" }, { provider: "jooble", region: "ae", location: "Qatar" }]);
   });
   it("picks the best-ranked Adzuna country and the curated Gulf boards", () => {
     const p = autoSources(prefs, { joobleRegions: [], adzunaConfigured: true, adzunaCountries: { gb: "United Kingdom", au: "Australia" } });
