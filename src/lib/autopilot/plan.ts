@@ -120,5 +120,7 @@ export function autoSources(preferredCountries: string[], avail: SourceAvailabil
   // LinkedIn jobs arrive through the user's own LinkedIn job-alert emails (read-only Gmail
   // permission). Until that permission is given, this source is skipped with a clear note.
   sources.push({ provider: "linkedin_alerts" });
+  // Indeed, GulfTalent, Bayt, NaukriGulf and Rozee.pk alert emails, through the same permission.
+  sources.push({ provider: "board_alerts" });
   return { sources, notes };
 }

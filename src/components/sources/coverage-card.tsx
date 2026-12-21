@@ -21,7 +21,7 @@ export function CoverageCard({ rows, linkedInOn }: { rows: CountryCoverage[]; li
           </li>
         ))}
       </ul>
-      {linkedInOn && <p className="text-xs text-muted-foreground">LinkedIn job alerts add jobs from every country you set alerts for.</p>}
+      {linkedInOn && <p className="text-xs text-muted-foreground">Job-alert emails (LinkedIn, Indeed, GulfTalent, Bayt, NaukriGulf, Rozee.pk) add jobs from every country you set alerts for.</p>}
       {gaps.length > 0 && (
         <p className="rounded-2xl border border-yellow/50 bg-yellow/10 p-3 text-sm text-navy-deep" data-testid="coverage-gap">
           To search {gaps.map((g) => g.country).join(", ")} fully, get a free Jooble key from that country&apos;s Jooble site, where Jooble has one ({gaps.map((g) => g.joobleSite).join(", ")}; each site gives its own key at /api/about), and add it in Vercel as JOOBLE_API_KEYS. The app adds those searches by itself.

@@ -13,6 +13,7 @@ import { RssProvider } from "./providers/rss";
 import { WORKABLE_ACCOUNT_RE, WorkableProvider } from "./providers/workable";
 import { RECRUITEE_COMPANY_RE, RecruiteeProvider } from "./providers/recruitee";
 import { LinkedInAlertsProvider } from "./providers/linkedin-alerts";
+import { BoardAlertsProvider } from "./providers/board-alerts";
 import { validatePublicUrl } from "./http";
 import type { ProviderContext } from "./common";
 import type { JobSourceProvider } from "./types";
@@ -35,6 +36,7 @@ export const sourceConfigSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("workable"), account: z.string().trim().regex(WORKABLE_ACCOUNT_RE, "Use the account name from apply.workable.com/<account>."), company }),
   z.object({ provider: z.literal("recruitee"), company_slug: z.string().trim().regex(RECRUITEE_COMPANY_RE, "Use the name from <company>.recruitee.com."), company }),
   z.object({ provider: z.literal("linkedin_alerts") }),
+  z.object({ provider: z.literal("board_alerts") }),
   z.object({ provider: z.literal("rss"), url: publicUrl, label: z.string().trim().max(120).optional() }),
   z.object({ provider: z.literal("career_page"), url: publicUrl, company }),
   z.object({ provider: z.literal("saved_search"), url: publicUrl, site: z.enum(["linkedin", "indeed", "other"]), label: z.string().trim().max(120).optional() }),
@@ -50,6 +52,7 @@ export const SOURCE_TYPE_FOR: Record<SourceConfig["provider"], string> = {
   workable: "ats",
   recruitee: "ats",
   linkedin_alerts: "api",
+  board_alerts: "api",
   rss: "rss",
   career_page: "career_page",
   saved_search: "saved_search",
@@ -71,6 +74,8 @@ export function displayNameFor(c: SourceConfig): string {
       return `Recruitee: ${c.company ?? c.company_slug}`;
     case "linkedin_alerts":
       return "LinkedIn (job alerts in Gmail)";
+    case "board_alerts":
+      return "Job-site alerts in Gmail (Indeed, GulfTalent, Bayt, NaukriGulf, Rozee)";
     case "rss":
       return `Feed: ${c.label || new URL(c.url).hostname}`.slice(0, 120);
     case "career_page":
@@ -112,6 +117,8 @@ export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSour
       return new RecruiteeProvider(config.company_slug, config.company ?? null);
     case "linkedin_alerts":
       return new LinkedInAlertsProvider(ctx);
+    case "board_alerts":
+      return new BoardAlertsProvider(ctx);
     case "rss":
       return new RssProvider(config.url, config.label ?? null);
     case "career_page":

@@ -10,7 +10,7 @@ The look follows the candidate's portfolio site: Plus Jakarta Sans, a light back
 
 ## Autopilot (personal, zero-setup)
 
-This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting env) names who may have an account; without it the first account ever created is the owner and sign-up closes. Once the owner uploads a CV, the app fills the profile from it, builds the search titles ("From your CV"), adds the job sources that need no input (Jooble for keyed countries, Adzuna for the best-ranked covered country, checked Gulf employers and agencies on Workable and Recruitee, and LinkedIn job-alert emails, see `src/lib/autopilot/plan.ts`), and starts a first search. Manual source forms are still there under "Advanced" on Job Sources, but nothing needs them.
+This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting env) names who may have an account; without it the first account ever created is the owner and sign-up closes. Once the owner uploads a CV, the app fills the profile from it, builds the search titles ("From your CV"), adds the job sources that need no input (Jooble for keyed countries, Adzuna for the best-ranked covered country, checked Gulf employers and agencies on Workable and Recruitee, and job-alert emails from LinkedIn, Indeed, GulfTalent, Bayt, NaukriGulf and Rozee.pk read from Gmail, see `src/lib/autopilot/plan.ts`), and starts a first search. Manual source forms are still there under "Advanced" on Job Sources, but nothing needs them.
 
 **Fresh jobs only.** Only vacancies posted in the last `max_job_age_days` (Settings, default 15, 1 to 60) are saved and shown. Adzuna is asked for `max_days_old` and sorted by date; every other source is filtered on its posting date (or its last-updated date when that is all it gives). Older jobs already saved stay in the database but are hidden from every list.
 
@@ -31,7 +31,7 @@ This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting 
 | 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Done (filters, 70% focus, autopilot search titles) |
 | 5 | Recruiter discovery: contacts stated in adverts, recruitment addresses on employers' own careers pages, each with its source | **Done** |
 | 6 | Application writer: cover letter, email, LinkedIn message, CV choice; edit, regenerate, save | **Done** |
-| 7 | Gmail drafts (gmail.compose, never sends; optional gmail.readonly for LinkedIn alerts) | **Done** (needs the Google client in the host env) |
+| 7 | Gmail drafts (gmail.compose, never sends; optional gmail.readonly for job-alert emails) | **Done** (needs the Google client in the host env) |
 | 8 | Tracking and notifications | **Done** (in-app alerts; email alerts deliberately off) |
 | 9 | Production readiness: tests, failure handling, RLS, mobile, docs | **Done** |
 
@@ -210,3 +210,7 @@ db/tests/                  RLS test (plain PostgreSQL)
 - **"Job search problem" alerts**: open the Monitoring Centre for the source's error. A daily-cap message clears at midnight UTC; a 404 means the board or account name changed.
 - **Scheduled runs stopped**: GitHub pauses scheduled workflows after 60 days without repository activity; re-enable "Job monitoring" in the Actions tab. Check that `APP_URL` and `CRON_SECRET` repo secrets match the host.
 - **Build fails at `db:migrate`**: the host's `DATABASE_URL` is wrong or the database is unreachable; the build log shows which migration failed. Migrations are additive and safe to re-run.
+
+### Job-site alert emails (Indeed, GulfTalent, Bayt, NaukriGulf, Rozee.pk)
+
+None of these sites offers a public job API, and their terms don't allow scraping, so the app never fetches them. Instead the owner sets up job alerts on each site, sent to the connected Gmail, and the `board_alerts` source (`src/lib/sources/providers/board-alerts.ts`) reads only emails from those senders (`from:(indeed.com OR gulftalent.com OR bayt.com OR naukrigulf.com OR rozee.pk) newer_than:15d`) with the optional `gmail.readonly` permission. The parser (`src/lib/alerts/job-alerts.ts`) keeps only what the email states (title, company, location, job link) and unwraps click-tracking links. It was built from the sites' public job-link formats and synthetic emails; check it against real alert emails when they arrive.
