@@ -91,7 +91,7 @@ const PLACE_ALIASES: Record<string, RegExp> = {
 export function inExcludedCountry(job: { country: string | null; location: string | null; city?: string | null }, excluded: string[]): boolean {
   if (!excluded.length) return false;
   if (job.country && excluded.some((c) => same(c, job.country))) return true;
-  const place = norm(`${job.location ?? ""} ${job.city ?? ""}`);
+  const place = norm(`${job.location ?? ""} ${job.city ?? ""}`).replace(/\bnew south wales\b/g, "australia");
   if (!place) return false;
   return excluded.some((c) => {
     const alias = PLACE_ALIASES[matchCountry(c) ?? c];

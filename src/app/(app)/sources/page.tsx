@@ -10,6 +10,7 @@ import { ADZUNA_COUNTRIES, ADZUNA_DAILY_LIMIT } from "@/lib/sources/providers/ad
 import { JOOBLE_DAILY_LIMIT, joobleRegions } from "@/lib/sources/providers/jooble";
 import { LinkedInPanel } from "@/components/linkedin/linkedin-panel";
 import { CoverageCard } from "@/components/sources/coverage-card";
+import { OpenYourselfCard } from "@/components/sources/open-yourself-card";
 import { CompaniesCard } from "@/components/sources/companies-card";
 import { STARTER_COMPANIES } from "@/lib/sources/starter-companies";
 import { countryCoverage } from "@/lib/sources/coverage";
@@ -71,6 +72,8 @@ export default async function SourcesPage() {
       <CoverageCard rows={countryCoverage(prefs.preferred_countries.slice(0, 8), (sources ?? []) as never)} linkedInOn={gmail.state === "connected" && gmail.readAlerts} />
 
       <CompaniesCard starterCount={STARTER_COMPANIES.length} companySources={(sources ?? []).filter((s) => s.source_type === "ats" || s.source_type === "career_page").length} />
+
+      <OpenYourselfCard />
 
       <LinkedInPanel
         gmail={gmail}

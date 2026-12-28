@@ -13,13 +13,18 @@
  * whose address names a non-HSE job are skipped without being opened.
  */
 import { fetchText, validatePublicUrl } from "../http";
-import { robotsAllows, robotsSitemaps } from "../robots";
+import { robotsAllows, robotsCrawlDelay, robotsSitemaps } from "../robots";
 import { decodeEntities } from "../text";
+import { inCountries } from "../common";
 import { filterRelevant, HSE_TITLE_TERMS } from "../common";
 import { CareerPageProvider, extractJobPostings } from "./career-page";
 import { ProviderError, type HealthResult, type JobSourceProvider, type NormalisedJob, type ProviderSearchResult, type SearchOptions, type SearchQuery } from "../types";
 
 export const CAREER_SITE_PAGES_PER_RUN = 20;
+/** A slow site stops after this long and continues on the next run. */
+export const CAREER_SITE_TIME_MS = 20_000;
+/** Sites whose owner allows quoting only short passages keep this much of the advert, with the link. */
+export const EXCERPT_CHARS = 500;
 const MAX_SITEMAPS = 6;
 const MAX_URLS = 5000;
 
@@ -52,7 +57,7 @@ export function parseSitemap(xml: string): { urls: SitemapEntry[]; sitemaps: str
 /** Addresses of single job pages on the common career-site systems and on home-made sites. */
 const JOB_PATH = /\/(?:job|jobs|job-detail|jobdetail|jobdetails|vacancy|vacancies|opening|openings|position|positions|requisition|requisitions|careers?\/job|career\/jobs?|en\/sites\/[^/]+\/job)\/|[?&](?:jobid|job_id|jobreqid|reqid|requisitionid)=|\/JobDetail|\/jobdetail\.ftl|\/career\/(?=[a-z0-9-]*[a-z]-[a-z])[a-z0-9-]{6,}\/?$/i;
 /** Index pages that aren't a single job. */
-const LISTING_PATH = /\/(?:jobs|job|vacancies|careers?)\/?(?:$|\?)|\/search\/?(?:$|\?)|\/go\/|\/category\//i;
+const LISTING_PATH = /\/(?:jobs|job|vacancies|careers?)\/?(?:$|\?)|\/search\/?(?:$|\?)|\/go\/|\/category\/|\/jobs\/(?:countries|sectors|companies|locations|categories)\/|\/jobs\/[a-z-]+-jobs\/?$/i;
 
 export function isJobPageUrl(u: string): boolean {
   return JOB_PATH.test(u) && !LISTING_PATH.test(u);
@@ -68,6 +73,20 @@ function slugWords(u: string): string {
   }
 }
 
+/**
+ * Leaves out translated copies of a page (/de/job/...), and, on sites whose
+ * job addresses end in a job number, the listing pages that have none
+ * (e.g. /jobs/australia/perth/ next to /jobs/safety-officer-52580669/).
+ */
+export function singleJobPages(entries: SitemapEntry[]): SitemapEntry[] {
+  const path = (e: SitemapEntry) => new URL(e.loc).pathname;
+  const valid = entries.filter((e) => URL.canParse(e.loc));
+  const main = valid.filter((e) => !/^\/(?:de|fr|es|it|pt|nl|pl|ar|zh|ja|ru|tr|no|sv|da)(?:-[a-z]{2})?\//i.test(path(e)));
+  const list = main.length ? main : valid;
+  const numbered = list.filter((e) => /-\d{6,}\/?$/.test(path(e)));
+  return numbered.length >= 10 ? numbered : list;
+}
+
 const OTHER_ROLE = /\b(?:accountant|accounting|finance|sales|marketing|cashier|driver|chef|cook|nurse|doctor|teacher|developer|software|designer|receptionist|secretary|buyer|procurement|legal|lawyer|hr|recruiter|talent|it|data|electrician|plumber|welder|mechanic|technician|operator|storekeeper|warehouse|logistics|customer service|barista|waiter|housekeeping)\b/;
 
 /**
@@ -75,15 +94,14 @@ const OTHER_ROLE = /\b(?:accountant|accounting|finance|sales|marketing|cashier|d
  * (only an id) next, and addresses that clearly name another job are dropped.
  */
 /** Places the owner targets: job pages naming them are opened first. */
-export const TARGET_PLACES = ["saudi", "ksa", "riyadh", "jeddah", "dammam", "khobar", "jubail", "yanbu", "neom", "tabuk", "uae", "emirates", "dubai", "abu dhabi", "sharjah", "ruwais", "qatar", "doha", "oman", "muscat", "sohar", "kuwait", "bahrain", "manama", "pakistan", "karachi", "lahore", "islamabad", "rawalpindi", "daharki", "multan", "faisalabad"];
+export const TARGET_PLACES = ["saudi", "ksa", "riyadh", "jeddah", "dammam", "khobar", "jubail", "yanbu", "neom", "tabuk", "uae", "emirates", "dubai", "abu dhabi", "sharjah", "ruwais", "qatar", "doha", "oman", "muscat", "sohar", "kuwait", "bahrain", "manama", "pakistan", "karachi", "lahore", "islamabad", "rawalpindi", "daharki", "multan", "faisalabad", "australia", "perth", "brisbane", "sydney", "melbourne", "adelaide", "darwin", "queensland"];
 /** Hosts that serve many companies: only the company's own path is read there. */
 const SHARED_HOSTS = /(?:^|\.)careers-page\.com$|(?:^|\.)selectminds\.com$/i;
 
 export function rankJobPages(entries: SitemapEntry[], keywords: string[], maxDaysOld: number | undefined, now = Date.now(), places: string[] = TARGET_PLACES): SitemapEntry[] {
   const terms = [...HSE_TITLE_TERMS, ...keywords.map((k) => k.toLowerCase())].map((t) => t.replace(/&/g, " ").trim()).filter(Boolean);
   const scored: { e: SitemapEntry; score: number; t: number }[] = [];
-  for (const e of entries) {
-    if (!isJobPageUrl(e.loc)) continue;
+  for (const e of singleJobPages(entries.filter((x) => isJobPageUrl(x.loc)))) {
     const t = e.lastmod ? Date.parse(e.lastmod) : NaN;
     if (maxDaysOld && Number.isFinite(t) && now - t > maxDaysOld * 86_400_000) continue;
     const words = ` ${slugWords(e.loc)} `;
@@ -94,6 +112,17 @@ export function rankJobPages(entries: SitemapEntry[], keywords: string[], maxDay
     scored.push({ e, score: (hse ? 2 : hasWords ? 0 : 1) + (near ? 1.5 : 0), t: Number.isFinite(t) ? t : 0 });
   }
   return scored.sort((a, b) => b.score - a.score || b.t - a.t).map((s) => s.e);
+}
+
+/** A short quote of the advert: its requirements when it has them, otherwise its start. */
+export function excerpt(text: string): string {
+  if (text.length <= EXCERPT_CHARS) return text;
+  const at = text.search(/\b(?:requirements?|qualifications?|what you(?:'ll| will)? need|about you)\b/i);
+  const start = at > 0 && at < text.length - 120 ? at : 0;
+  const quote = `${start ? "…" : ""}${text.slice(start, start + EXCERPT_CHARS).trim()}…`;
+  // Who may apply matters most: a "Saudi nationals only" line is never cut off.
+  const who = /[^.\n•]{0,80}\b(?:nationals?|nationality|locals only|citizens?)\b[^.\n•]{0,80}/i.exec(text)?.[0].trim();
+  return who && !quote.includes(who) ? `${quote}\n${who}.` : quote;
 }
 
 export class CareerSiteProvider implements JobSourceProvider {
@@ -107,6 +136,9 @@ export class CareerSiteProvider implements JobSourceProvider {
     private readonly sitemapUrl: string | null = null,
     /** Job pages already saved (skipped so each run reaches new ones). */
     private readonly known: Set<string> = new Set(),
+    /** Agencies that hire worldwide: only these countries are kept. */
+    private readonly countries: string[] = [],
+    private readonly excerptOnly = false,
   ) {
     this.displayName = `Career site: ${companyName || siteUrl}`;
   }
@@ -190,7 +222,13 @@ export class CareerSiteProvider implements JobSourceProvider {
     let blocked = 0;
     let noData = 0;
     const all: NormalisedJob[] = [];
+    const opened: string[] = [];
+    const delay = await robotsCrawlDelay(new URL(this.siteUrl).origin);
+    const stopAt = Date.now() + CAREER_SITE_TIME_MS;
     for (const p of pages) {
+      if (Date.now() > stopAt) break;
+      if (delay && opened.length) await new Promise((r) => setTimeout(r, delay));
+      opened.push(p.loc);
       const pv = validatePublicUrl(p.loc);
       if (!pv.ok) continue;
       if (!(await robotsAllows(pv.url))) {
@@ -206,20 +244,23 @@ export class CareerSiteProvider implements JobSourceProvider {
         const page = new CareerPageProvider(p.loc, this.companyName);
         for (const n of postings.slice(0, 3)) {
           const j = page.normaliseJob(n);
+          if (j && this.excerptOnly) j.description = excerpt(j.description);
           if (j) all.push({ ...j, sourceName: "Company career site", jobUrl: j.jobUrl ?? p.loc, sourceUpdatedAt: p.lastmod, raw: { provider: "career_site", site: this.siteUrl, page: p.loc } });
         }
       } catch {
         // One page failing doesn't stop the others.
       }
     }
-    const jobs = filterRelevant(all, queries);
-    const notes = [`${ranked.length} new job pages in the sitemap (${options.maxDaysOld ?? "any"} days), ${pages.length} opened, ${jobs.length} HSE jobs.`];
-    if (ranked.length > pages.length) notes.push(`${ranked.length - pages.length} more pages are opened in the next runs.`);
+    const relevant = filterRelevant(all, queries);
+    const jobs = relevant.filter((j) => inCountries(j, this.countries));
+    const notes = [`${ranked.length} new job pages in the sitemap (${options.maxDaysOld ?? "any"} days), ${opened.length} opened, ${jobs.length} HSE jobs.`];
+    if (relevant.length > jobs.length) notes.push(`${relevant.length - jobs.length} HSE jobs in other countries skipped.`);
+    if (ranked.length > opened.length) notes.push(`${ranked.length - opened.length} more pages are opened in the next runs.`);
     if (blocked) notes.push(`${blocked} pages skipped because robots.txt doesn't allow them.`);
     if (noData) notes.push(`${noData} pages had no structured job data.`);
     // Pages read are remembered (newest 3000) so the next runs open pages not read yet.
-    const readPages = [...pages.map((p) => p.loc), ...this.known].slice(0, 1500);
-    return { jobs, totalReported: ranked.length, pagesFetched: pages.length, requestsMade: requests, notes, state: { read_pages: readPages } };
+    const readPages = [...opened, ...this.known].slice(0, 1500);
+    return { jobs, totalReported: ranked.length, pagesFetched: opened.length, requestsMade: requests, notes, state: { read_pages: readPages } };
   }
 
   normaliseJob(input: unknown): NormalisedJob | null {

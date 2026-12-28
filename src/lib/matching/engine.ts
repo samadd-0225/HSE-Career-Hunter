@@ -24,7 +24,12 @@ import {
 import { detectCertificationIds, detectConcepts, extractJobRequirements, type JobRequirements } from "./requirements";
 import { clamp, containsAny, normaliseText, uniq } from "./text";
 
-export const SCORING_VERSION = "deterministic-v1";
+export const SCORING_VERSION = "deterministic-v2";
+
+/** An advert shorter than this gives only its title, so the match can't be checked. */
+export const TITLE_ONLY_CHARS = 80;
+/** The most a title-only advert can score: it stays visible, below every job that was really compared. */
+export const TITLE_ONLY_MAX = 70;
 
 export type Classification = "strong" | "good" | "possible" | "low";
 export type Eligibility = "eligible" | "needs_verification" | "not_eligible";
@@ -417,7 +422,8 @@ export function scoreJob(job: JobForMatching, c: CandidateForMatching): MatchRes
   const rawScore = isHseRole ? summed : Math.min(summed, 40);
   const anyNotMet = mandatory.some((m) => m.status === "not_met");
   const anyUnverified = mandatory.some((m) => m.status === "unverified");
-  const score = anyNotMet ? Math.min(rawScore, 69) : rawScore;
+  const titleOnly = job.description.trim().length < TITLE_ONLY_CHARS;
+  const score = Math.min(rawScore, anyNotMet ? 69 : titleOnly ? TITLE_ONLY_MAX : 100);
   const eligibility: Eligibility = anyNotMet ? "not_eligible" : anyUnverified ? "needs_verification" : "eligible";
   const classification = classify(score);
 
@@ -433,7 +439,9 @@ export function scoreJob(job: JobForMatching, c: CandidateForMatching): MatchRes
 
   const suggestedCv = suggestCv(req, job, job.country ?? null);
   const recommendedAction =
-    anyNotMet
+    titleOnly && !anyNotMet && score >= 55
+      ? "Only the job title is known. Open the job and read the requirements before you apply."
+      : anyNotMet
       ? "A mandatory requirement isn't met. Only apply if the advert allows exceptions."
       : classification === "strong"
         ? "Prepare an application now."
@@ -450,6 +458,7 @@ export function scoreJob(job: JobForMatching, c: CandidateForMatching): MatchRes
     `Scored ${score}/100 (${CLASSIFICATION_LABELS[classification]}).`,
     !isHseRole ? "Capped at 40 because the advert isn't an HSE, environmental or sustainability role." : null,
     anyNotMet ? `Raw score ${rawScore} was capped at 69 because a mandatory requirement isn't met.` : null,
+    titleOnly && rawScore > score ? `The source gives only the job title, so the score is held at ${TITLE_ONLY_MAX} until the full advert is known.` : null,
     `Strongest areas: ${top.slice(0, 2).map((b) => `${b.label} ${b.points}/${b.max}`).join(", ")}.`,
     `Weakest areas: ${top.slice(-2).map((b) => `${b.label} ${b.points}/${b.max}`).join(", ")}.`,
     anyUnverified ? "Some requirements can't be confirmed from your profile and are flagged for you to check." : null,

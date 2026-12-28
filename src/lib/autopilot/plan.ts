@@ -43,6 +43,34 @@ export const CURATED_BOARDS: { config: SourceConfig; countries: string[]; eviden
   },
 ];
 
+/** Countries kept from employers and agencies that hire worldwide. */
+const FOCUS = ["Saudi Arabia", "Pakistan", "Australia", "United Arab Emirates", "Qatar", "Oman", "Bahrain", "Kuwait"];
+
+/**
+ * Employers' career sites and recruitment agencies checked automatically.
+ * Each was read by the app's own code on 2026-12-28 (evidence: what it listed).
+ */
+export const CURATED_SITES: { config: SourceConfig; countries: string[]; evidence: string }[] = [
+  { config: { provider: "career_site", url: "https://careers.acwapower.com/", company: "ACWA Power" }, countries: ["Saudi Arabia", "United Arab Emirates", "Oman"], evidence: "HSE Officer, HSE Supervisor, HSSE Supervisor, HSE Lead" },
+  { config: { provider: "career_site", url: "https://jobs.alfanar.com/", company: "alfanar" }, countries: ["Saudi Arabia", "United Arab Emirates"], evidence: "Sr. HSE Engineer (Riyadh)" },
+  { config: { provider: "smartrecruiters", company_id: "AECOM2", company: "AECOM", countries: FOCUS }, countries: ["Saudi Arabia", "Australia", "United Arab Emirates", "Qatar"], evidence: "53 open jobs in Saudi Arabia, 401 in Australia; Health & Safety Manager (Riyadh)" },
+  { config: { provider: "smartrecruiters", company_id: "EgisGroup", company: "Egis", countries: FOCUS }, countries: ["Saudi Arabia", "Australia", "United Arab Emirates", "Qatar"], evidence: "84 open jobs in Saudi Arabia, 49 in Australia; HSE Inspector, Environmental Specialist" },
+  { config: { provider: "smartrecruiters", company_id: "Sodexo", company: "Sodexo", countries: ["Australia"] }, countries: ["Australia"], evidence: "153 open jobs in Australia; HSE Advisor FIFO (Brisbane), HSEQ Advisor (Sydney/Melbourne)" },
+  { config: { provider: "smartrecruiters", company_id: "PactGroup", company: "Pact Group", countries: ["Australia"] }, countries: ["Australia"], evidence: "31 open jobs in Australia; HSE Advisor" },
+  { config: { provider: "career_site", url: "https://careers.thiess.com/", company: "Thiess", countries: FOCUS }, countries: ["Australia"], evidence: "HSE Advisor (Iron Bridge WA), Health & Safety Training Officer (Moranbah QLD)" },
+  { config: { provider: "career_site", url: "https://thrivecareers.fluor.com/", company: "Fluor", countries: FOCUS }, countries: ["Australia", "Saudi Arabia"], evidence: "864 open jobs, with Perth and Adelaide" },
+  { config: { provider: "career_site", url: "https://www.nesfircroft.com/", company: "NES Fircroft", countries: FOCUS }, countries: ["Saudi Arabia", "United Arab Emirates", "Australia", "Qatar"], evidence: "Safety Trainer - SMP with Saudi Aramco (Dhahran), HSE Officer (Dubai)" },
+  { config: { provider: "career_site", url: "https://www.airswift.com/", company: "Airswift", countries: FOCUS }, countries: ["Saudi Arabia", "United Arab Emirates", "Australia", "Qatar"], evidence: "1,542 open jobs; Lead Technical Health & Safety Engineer (Doha)" },
+  { config: { provider: "career_site", url: "https://www.hseblog.com/jobs/", company: "HSE Blog", countries: FOCUS, excerpt: true }, countries: ["Saudi Arabia", "Australia", "United Arab Emirates", "Qatar"], evidence: "HSE-only job board: 31 jobs in Saudi Arabia, 28 in Australia, 34 in the UAE" },
+  { config: { provider: "career_site", url: "https://careers.ke.com.pk/", company: "K-Electric" }, countries: ["Pakistan"], evidence: "Officer HSE (Karachi)" },
+  { config: { provider: "career_site", url: "https://engrocorp.jobs.hr.cloud.sap/", company: "Engro" }, countries: ["Pakistan"], evidence: "General Manager HSE (Tharparkar)" },
+  { config: { provider: "oracle_cx", host: "iahvgs.fa.ocs.oraclecloud.com", site: "CX_1", company: "Wafi Energy Pakistan" }, countries: ["Pakistan"], evidence: "careers site of Wafi Energy Pakistan (formerly Shell Pakistan)" },
+  { config: { provider: "manatal", slug: "midas-safety", company: "Midas Safety" }, countries: ["Pakistan"], evidence: "HSE lead, Senior Officer HSE, Project Trainee - Health Safety and Environment" },
+  { config: { provider: "manatal", slug: "hr-ways-3", company: "HR Ways" }, countries: ["Pakistan"], evidence: "Pakistani agency: HSE Engineer (Libya, from Pakistan)" },
+  { config: { provider: "manatal", slug: "virtucruit", company: "Virtucruit" }, countries: ["Saudi Arabia"], evidence: "agency: Safety Officer, Health and Safety Officer, HSE Manager (Saudi Arabia)" },
+  { config: { provider: "manatal", slug: "talent-at", company: "Talent at" }, countries: ["Saudi Arabia"], evidence: "agency: HSE Engineer - Construction (Saudi Arabia)" },
+];
+
 /** Gulf countries that a UAE or Saudi Jooble key can search by place name. */
 export const NEARBY_GULF = ["qa", "om", "kw", "bh"];
 
@@ -108,7 +136,8 @@ export interface SourcePlan {
 }
 
 /** Sources that need nothing from the user, for the countries they want. */
-export function autoSources(preferredCountries: string[], avail: SourceAvailability): SourcePlan {
+export function autoSources(preferredCountries: string[], avail: SourceAvailability, excludedCountries: string[] = []): SourcePlan {
+  const excluded = new Set(excludedCountries.map((c) => c.toLowerCase()));
   const wanted = new Set(preferredCountries.map((c) => c.toLowerCase()));
   const wants = (country: string | null) => !!country && (wanted.size === 0 || wanted.has(country.toLowerCase()));
   const sources: SourceConfig[] = [];
@@ -131,12 +160,19 @@ export function autoSources(preferredCountries: string[], avail: SourceAvailabil
   }
 
   if (avail.adzunaConfigured) {
-    // Adzuna has no Gulf or Pakistan coverage; use the best-ranked preferred country it covers.
-    const code = preferredCountries.map((c) => countryCodeFromName(c)?.toLowerCase()).find((c) => !!c && c in avail.adzunaCountries);
+    // Adzuna has no Gulf or Pakistan coverage; use the best-ranked preferred country it covers
+    // (never one the owner excluded).
+    const code = preferredCountries.filter((c) => !excluded.has(c.toLowerCase())).map((c) => countryCodeFromName(c)?.toLowerCase()).find((c) => !!c && c in avail.adzunaCountries);
     if (code) sources.push({ provider: "adzuna", country: code });
   }
 
   for (const b of CURATED_BOARDS) if (b.countries.some((c) => wants(c))) sources.push(b.config);
+  for (const s of CURATED_SITES) if (s.countries.some((c) => wants(c))) sources.push(s.config);
+  // Workable's public job board, searched once per target country.
+  for (const c of preferredCountries) {
+    const code = countryCodeFromName(c);
+    if (code && !excluded.has(c.toLowerCase())) sources.push({ provider: "workable_search", country: code });
+  }
   // LinkedIn jobs arrive through the user's own LinkedIn job-alert emails (read-only Gmail
   // permission). Until that permission is given, this source is skipped with a clear note.
   sources.push({ provider: "linkedin_alerts" });

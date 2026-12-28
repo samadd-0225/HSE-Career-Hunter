@@ -6,7 +6,7 @@
 import { fetchText } from "./http";
 
 const AGENT_TOKEN = "hsecareerhunter";
-const cache = new Map<string, { at: number; rules: Rule[] | "allow_all" | "deny_all"; sitemaps: string[] }>();
+const cache = new Map<string, { at: number; delayMs: number; rules: Rule[] | "allow_all" | "deny_all"; sitemaps: string[] }>();
 const TTL_MS = 60 * 60 * 1000;
 
 interface Rule {
@@ -71,11 +71,34 @@ export function parseSitemapLines(text: string): string[] {
   return out.slice(0, 20);
 }
 
+/** "Crawl-delay" for this crawler (seconds between pages), in milliseconds, at most 10 s. */
+export function parseCrawlDelay(text: string, agent = AGENT_TOKEN): number {
+  const found = new Map<"mine" | "all", number>();
+  let agents: string[] = [];
+  let lastWasAgent = false;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*(user-agent|crawl-delay|allow|disallow)\s*:\s*([^#]*)/i.exec(line);
+    if (!m) continue;
+    const value = m[2].trim().toLowerCase();
+    if (m[1].toLowerCase() === "user-agent") {
+      agents = lastWasAgent ? [...agents, value] : [value];
+      lastWasAgent = true;
+      continue;
+    }
+    lastWasAgent = false;
+    if (m[1].toLowerCase() !== "crawl-delay" || !(Number(value) > 0)) continue;
+    if (agents.some((a) => a !== "*" && a && agent.includes(a))) found.set("mine", Number(value));
+    else if (agents.includes("*")) found.set("all", Number(value));
+  }
+  return Math.min(10, found.get("mine") ?? found.get("all") ?? 0) * 1000;
+}
+
 async function load(origin: string) {
   let entry = cache.get(origin);
   if (!entry || Date.now() - entry.at > TTL_MS) {
     let rules: Rule[] | "allow_all" | "deny_all";
     let sitemaps: string[] = [];
+    let delayMs = 0;
     try {
       const { status, text } = await fetchText(`${origin}/robots.txt`, { label: "robots.txt", attempts: 2, timeoutMs: 8000, maxBytes: 512 * 1024 });
       // RFC 9309: 4xx means no restrictions; 5xx/unreachable means assume disallowed.
@@ -84,11 +107,12 @@ async function load(origin: string) {
       else {
         rules = parseRobots(text);
         sitemaps = parseSitemapLines(text);
+        delayMs = parseCrawlDelay(text);
       }
     } catch {
       rules = "deny_all";
     }
-    entry = { at: Date.now(), rules, sitemaps };
+    entry = { at: Date.now(), delayMs, rules, sitemaps };
     cache.set(origin, entry);
   }
   return entry;
@@ -97,6 +121,11 @@ async function load(origin: string) {
 /** Sitemaps the site lists in robots.txt (empty when none or unreadable). */
 export async function robotsSitemaps(origin: string): Promise<string[]> {
   return (await load(origin)).sitemaps;
+}
+
+/** Pause the site asks for between pages. */
+export async function robotsCrawlDelay(origin: string): Promise<number> {
+  return (await load(origin)).delayMs;
 }
 
 /** True when robots.txt allows this crawler to fetch the URL. */

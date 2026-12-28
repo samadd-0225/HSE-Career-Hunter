@@ -11,6 +11,7 @@ import { assertOk, fetchText, validatePublicUrl } from "../http";
 import { robotsAllows } from "../robots";
 import { cleanLine, countryNameFromCode, detectCountryAndCity, detectWorkArrangement, htmlToText, toIso, toNumber } from "../text";
 import { emptyJob, filterRelevant, safeUrl } from "../common";
+import { extractMicrodataPosting } from "../microdata";
 import { contentFingerprint } from "@/lib/jobs/fingerprint";
 import { ProviderError, type HealthResult, type JobSourceProvider, type NormalisedJob, type ProviderSearchResult, type SearchOptions, type SearchQuery } from "../types";
 
@@ -21,7 +22,7 @@ function isJobPosting(n: Node): boolean {
   return t === "JobPosting" || (Array.isArray(t) && t.includes("JobPosting"));
 }
 
-/** Collects JobPosting objects from every JSON-LD block on the page. */
+/** Collects JobPosting objects from every JSON-LD block on the page, or from its microdata when it has no JSON-LD. */
 export function extractJobPostings(html: string): Node[] {
   const found: Node[] = [];
   const re = /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -39,6 +40,10 @@ export function extractJobPostings(html: string): Node[] {
       // A broken JSON-LD block is skipped; others on the page still count.
     }
     if (found.length >= 500) break;
+  }
+  if (!found.length) {
+    const micro = extractMicrodataPosting(html);
+    if (micro) found.push(micro);
   }
   return found;
 }
@@ -129,7 +134,7 @@ export class CareerPageProvider implements JobSourceProvider {
     return {
       ...emptyJob({ sourceName: "Career page", sourceKind: "career_page", title }),
       sourceJobId: contentFingerprint([this.pageUrl, identifier ?? link, title]).slice(0, 32),
-      company: cleanLine(typeof org === "string" ? org : str(org?.name)) ?? this.companyName,
+      company: cleanLine((typeof org === "string" ? org : str(org?.name))?.replace(/\s+careers$/i, "")) ?? this.companyName,
       description,
       location: place.text,
       country: detected.country ?? countryNameFromCode(place.countryCode),

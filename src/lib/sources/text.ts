@@ -89,7 +89,8 @@ export function countryCodeFromName(name: string | null | undefined): string | n
 /** Finds a known country (and city) mentioned in a free-text location. */
 export function detectCountryAndCity(location: string | null | undefined): { country: string | null; city: string | null } {
   if (!location) return { country: null, city: null };
-  const l = ` ${location.toLowerCase().replace(/[^a-z\s]/g, " ")} `;
+  // "New South Wales" is in Australia, not in Wales.
+  const l = ` ${location.toLowerCase().replace(/[^a-z\s]/g, " ").replace(/\bnew\s+south\s+wales\b/g, "australia")} `;
   for (const c of COUNTRY_PRIORITY) {
     const city = c.cities.find((x) => l.includes(` ${x} `));
     if (city) return { country: c.country, city: city.replace(/\b\w/g, (m) => m.toUpperCase()) };

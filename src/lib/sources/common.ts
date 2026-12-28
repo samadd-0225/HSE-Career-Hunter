@@ -67,6 +67,11 @@ export function emptyJob(partial: Pick<NormalisedJob, "sourceName" | "sourceKind
   };
 }
 
+/** True when there is no country list, or the job is in one of them. */
+export function inCountries(job: { country: string | null }, countries: string[] | undefined): boolean {
+  return !countries?.length || (!!job.country && countries.includes(job.country));
+}
+
 /** Only http(s) links are kept from external data. */
 export function safeUrl(input: unknown): string | null {
   if (typeof input !== "string") return null;

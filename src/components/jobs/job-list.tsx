@@ -3,6 +3,7 @@ import { Eye, EyeOff, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/page-header";
 import { JobCard } from "./job-card";
+import { limitPerCompany } from "@/lib/jobs/focus";
 import { effectiveScore, type JobWithMatch } from "@/lib/data";
 
 export interface JobFilters {
@@ -92,9 +93,45 @@ export function HiddenNote({ basePath, params, hiddenRestricted, hiddenNoEmail, 
   );
 }
 
-export function JobList({ jobs, emptyTitle, emptyBody }: { jobs: JobWithMatch[]; emptyTitle: string; emptyBody: React.ReactNode }) {
+/** One-click country filter, the owner's target countries first. */
+export function CountryTabs({ jobs, preferred, current, basePath, params }: { jobs: JobWithMatch[]; preferred: string[]; current?: string; basePath: string; params: Record<string, string> }) {
+  const href = (country: string | null) => {
+    const p = new URLSearchParams(params);
+    if (country) p.set("country", country);
+    else p.delete("country");
+    const q = p.toString();
+    return q ? `${basePath}?${q}` : basePath;
+  };
+  const tab = (label: string, count: number, country: string | null) => {
+    const on = (current ?? null) === country;
+    return (
+      <Link key={label} href={href(country)} aria-current={on ? "page" : undefined} className={`rounded-xl border px-3 py-1.5 text-sm font-bold ${on ? "border-navy-deep bg-navy-deep text-white" : "border-border bg-white text-navy-deep hover:border-cyan"}`}>
+        {label} <span className={on ? "text-yellow" : "text-muted-foreground"}>{count}</span>
+      </Link>
+    );
+  };
+  return (
+    <nav aria-label="Jobs by country" className="flex flex-wrap gap-2" data-testid="country-tabs">
+      {tab("All", jobs.length, null)}
+      {preferred.slice(0, 8).map((c) => tab(c, jobs.filter((j) => j.country === c).length, c))}
+    </nav>
+  );
+}
+
+/** With `basePath`, one company shows a few jobs and the rest are behind a link. */
+export function JobList({ jobs: all, emptyTitle, emptyBody, basePath, params = {} }: { jobs: JobWithMatch[]; emptyTitle: string; emptyBody: React.ReactNode; basePath?: string; params?: Record<string, string> }) {
+  const { shown: jobs, more } = basePath ? limitPerCompany(all) : { shown: all, more: [] };
   if (jobs.length === 0) return <EmptyState icon={<Star />} title={emptyTitle}>{emptyBody}</EmptyState>;
-  return <div className="space-y-3">{jobs.map((j) => <JobCard key={j.id} job={j} />)}</div>;
+  return (
+    <div className="space-y-3">
+      {more.length > 0 && (
+        <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" data-testid="more-per-company">
+          {more.map((m) => <Link key={m.company} href={`${basePath}?${new URLSearchParams({ ...params, q: m.company })}`} className="font-bold text-cyan-ink hover:underline">{m.count} more from {m.company}</Link>)}
+        </p>
+      )}
+      {jobs.map((j) => <JobCard key={j.id} job={j} />)}
+    </div>
+  );
 }
 
 export function ThresholdToggle({ showing, hiddenCount, min, href }: { showing: boolean; hiddenCount: number; min: number; href: string }) {
