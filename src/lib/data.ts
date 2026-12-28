@@ -9,6 +9,7 @@ import { isOwnerEmail } from "@/lib/owner";
 import { isRecent } from "@/lib/freshness";
 import { isAppliedStatus } from "@/lib/tracking/statuses";
 import { hasExcludedTitle, inExcludedCountry, nationalityCountry, regionBlock } from "@/lib/jobs/availability";
+import { focusRank } from "@/lib/jobs/focus";
 import { applyRoute, companyEmails, type ApplyRoute } from "@/lib/jobs/apply";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
 
@@ -80,7 +81,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   automation_mode: "draft_only",
   max_job_age_days: 15,
   hide_restricted_jobs: true,
-  only_jobs_with_email: true,
+  only_jobs_with_email: false,
   show_company_site_jobs: true,
   excluded_title_terms: [],
 };
@@ -171,7 +172,7 @@ export function effectiveScore(m: MatchRow | null): number | null {
 export interface ListJobsOptions {
   minScore?: number | null;
   limit?: number;
-  sort?: "score" | "newest";
+  sort?: "score" | "newest" | "focus";
   includeOld?: boolean;
   /** Show jobs the owner's filters would hide (Settings: nationality/region, email to apply). */
   showRestricted?: boolean;
@@ -253,6 +254,11 @@ export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobL
   }
   if ((opts.sort ?? "score") === "score") {
     rows.sort((a, b) => (effectiveScore(b.match) ?? -1) - (effectiveScore(a.match) ?? -1) || b.discovered_at.localeCompare(a.discovered_at));
+  }
+  // Focus countries first (Settings: the top of "Target countries"), best score first inside each group.
+  if (opts.sort === "focus") {
+    const rank = (r: JobWithMatch) => focusRank(r.country, prefs.preferred_countries);
+    rows.sort((a, b) => rank(a) - rank(b) || (effectiveScore(b.match) ?? -1) - (effectiveScore(a.match) ?? -1) || b.discovered_at.localeCompare(a.discovered_at));
   }
   return { jobs: rows.slice(0, opts.limit ?? 200), hiddenRestricted, hiddenNoEmail, hiddenApplied, nationality: nationalityCountry(who.nationality) ?? nationalityCountry(who.country) };
 }

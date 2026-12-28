@@ -7,7 +7,7 @@
 import "server-only";
 import type { Db } from "@/lib/db/query";
 import { canonicaliseUrl } from "@/lib/jobs/fingerprint";
-import { scoreJob, type MatchResult } from "@/lib/matching/engine";
+import { scoreJob, TITLE_ONLY_CHARS, type MatchResult } from "@/lib/matching/engine";
 import type { CandidateForMatching } from "@/lib/matching/engine";
 import { ADZUNA_DAILY_LIMIT } from "./providers/adzuna";
 import { JOOBLE_DAILY_LIMIT } from "./providers/jooble";
@@ -193,6 +193,26 @@ async function loadIndex(db: Db, userId: string): Promise<DuplicateIndex> {
   return new DuplicateIndex((data ?? []) as ExistingJobKey[]);
 }
 
+/** Saved jobs that have only a title so far; their text is filled in when a source gives it. */
+async function loadTitleOnly(db: Db, userId: string): Promise<Set<string>> {
+  const { data, error } = await db.from("jobs").select("id").eq("user_id", userId).eq("description", "").limit(5000);
+  if (error) throw new Error(`Could not load saved jobs: ${error.message}`);
+  return new Set(((data ?? []) as { id: string }[]).map((r) => r.id));
+}
+
+/** Gives a title-only job its full advert and dates, and scores it again. */
+async function fillIn(db: Db, userId: string, existing: ExistingJobKey, job: NormalisedJob, candidate: CandidateForMatching) {
+  const match = scoreJob({ title: existing.title, description: job.description, company: job.company, country: job.country, workArrangement: job.workArrangement }, candidate);
+  const { error } = await db
+    .from("jobs")
+    .update({ description: job.description, ...(job.postedAt ? { posted_at: job.postedAt } : {}), ...(job.deadlineAt ? { deadline_at: job.deadlineAt } : {}), required_experience_years: match.requirements.minExperienceYears })
+    .eq("id", existing.id)
+    .eq("user_id", userId);
+  if (error) throw new Error(`Could not update "${existing.title}": ${error.message}`);
+  const { error: mErr } = await db.from("job_matches").update(matchRowFor(userId, existing.id, match)).eq("job_id", existing.id).eq("user_id", userId);
+  if (mErr) throw new Error(`Could not update the match of "${existing.title}": ${mErr.message}`);
+}
+
 /** Records that an existing job was seen again, keeping every source it came from. */
 async function touchDuplicate(db: Db, userId: string, existing: ExistingJobKey, job: NormalisedJob, sourceId: string, now: string) {
   const sources = existing.sources ?? [];
@@ -203,6 +223,11 @@ async function touchDuplicate(db: Db, userId: string, existing: ExistingJobKey, 
   const { error } = await db.from("jobs").update({ last_seen_at: now, sources: next }).eq("id", existing.id).eq("user_id", userId);
   if (error) throw new Error(`Could not update a duplicate job: ${error.message}`);
 }
+
+/** A run starts no new source after this long (the server allows 300 seconds). */
+export const RUN_TIME_MS = 220_000;
+
+const checkedAt = (s: StoredSource) => (s.last_checked_at ? new Date(s.last_checked_at).getTime() : 0);
 
 export interface RunOptions {
   db: Db;
@@ -235,7 +260,10 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
   const { data: running } = await db.from("monitoring_runs").select("id").eq("user_id", userId).eq("status", "running").gte("started_at", tenMinAgo).limit(1);
   if (running?.length) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "Another search is still running. Try again in a minute." };
 
-  const fetchable = opts.sources.filter((s) => s.enabled && s.provider_name !== "linkedin_post" && s.provider_name !== "saved_search");
+  // Longest-waiting sources first, so a run that stops early never skips the same ones twice.
+  const fetchable = opts.sources
+    .filter((s) => s.enabled && s.provider_name !== "linkedin_post" && s.provider_name !== "saved_search")
+    .sort((a, b) => checkedAt(a) - checkedAt(b));
   if (fetchable.length === 0) return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "No sources yet: upload your CV and the app adds them by itself." };
 
   const { data: run, error: runErr } = await db
@@ -261,12 +289,20 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
 
   const ctx = quotaContext(db, userId);
   const index = await loadIndex(db, userId);
+  const titleOnly = await loadTitleOnly(db, userId);
+  const stopAt = Date.now() + RUN_TIME_MS;
   const results: SourceRunResult[] = [];
   const goodMatches: { jobId: string; title: string; company: string | null; location: string | null; country: string | null; score: number }[] = [];
 
   for (const source of fetchable) {
     const result: SourceRunResult = { source_id: source.id, name: source.display_name, status: "ok", found: 0, new_jobs: 0, duplicates: 0, requests: 0, error: null, notes: [] };
     const now = new Date().toISOString();
+    if (Date.now() > stopAt) {
+      result.status = "skipped";
+      result.notes.push("Left for the next run, to keep this one short.");
+      results.push(result);
+      continue;
+    }
     try {
       const parsed = parseStoredConfig(source);
       if (!parsed.ok) throw new ProviderError("invalid_config", parsed.error);
@@ -300,6 +336,15 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
       // Only recent vacancies are saved (Settings: "Only jobs posted in the last N days").
       const fresh = found.jobs.filter((j) => isFreshPosting(j, maxAge));
       if (fresh.length < found.jobs.length) result.notes.push(`${found.jobs.length - fresh.length} older than ${maxAge} days skipped.`);
+
+      // A job saved with only its title gets its advert and real date, even when that date is old.
+      for (const job of found.jobs) {
+        if (!titleOnly.size || job.description.length < TITLE_ONLY_CHARS) continue;
+        const known = index.find(job, jobFingerprint(job));
+        if (!known || !titleOnly.has(known.existing.id)) continue;
+        await fillIn(db, userId, known.existing, job, opts.candidate);
+        titleOnly.delete(known.existing.id);
+      }
 
       for (const job of fresh) {
         const hash = jobFingerprint(job);

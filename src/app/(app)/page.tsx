@@ -10,6 +10,7 @@ import { runAutopilot, runSearchOnce } from "@/lib/autopilot/setup";
 import { runReminders } from "@/lib/notifications/reminders";
 import { integrationStatuses } from "@/lib/env";
 import { applyLiveStatus, type LiveRunRow, type LiveSourceRow } from "@/lib/integration-live";
+import { byFocusThenScore, limitPerCompany } from "@/lib/jobs/focus";
 import { profileCompleteness } from "@/lib/profile";
 import { formatDateTime } from "@/lib/format";
 
@@ -87,7 +88,8 @@ export default async function OverviewPage() {
       : lastScheduled
         ? `Around ${formatDateTime(new Date(new Date(lastScheduled.started_at).getTime() + prefs.monitoring_interval_minutes * 60000).toISOString())}`
         : "Waiting for the first run";
-  const best = jobs.filter((j) => (effectiveScore(j.match) ?? -1) >= min).sort((a, b) => (effectiveScore(b.match) ?? 0) - (effectiveScore(a.match) ?? 0));
+  const best = byFocusThenScore(jobs.filter((j) => (effectiveScore(j.match) ?? -1) >= min), prefs.preferred_countries, (j) => effectiveScore(j.match) ?? 0);
+  const bestShown = limitPerCompany(best, 2).shown.slice(0, 5);
   const completeness = profileCompleteness(profile);
 
   const byCountry = new Map<string, number>();
@@ -174,7 +176,7 @@ export default async function OverviewPage() {
                 : <>The app is searching your sources now and every 30 minutes. New jobs appear here as soon as they are found.</>}
             </EmptyState>
           ) : (
-            best.slice(0, 5).map((j) => <JobCard key={j.id} job={j} />)
+            bestShown.map((j) => <JobCard key={j.id} job={j} />)
           )}
         </div>
 

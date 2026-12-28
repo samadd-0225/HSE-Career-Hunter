@@ -159,7 +159,7 @@ function extractDegree(sentences: string[]): DegreeRequirement | null {
 }
 
 const NATIONALITY_GROUPS: { target: string; terms: string[] }[] = [
-  { target: "Saudi Arabia", terms: ["saudi national", "saudi nationals", "saudis only", "saudi only", "saudization", "saudisation", "saudi citizens"] },
+  { target: "Saudi Arabia", terms: ["saudi national", "saudi nationals", "ksa national", "ksa nationals", "saudis only", "saudi only", "saudization", "saudisation", "saudi citizens"] },
   { target: "United Arab Emirates", terms: ["uae national", "uae nationals", "emirati", "emiratis", "emiratisation", "emiratization"] },
   { target: "Qatar", terms: ["qatari national", "qatari nationals", "qatarization", "qatarisation"] },
   { target: "Oman", terms: ["omani national", "omani nationals", "omanisation", "omanization"] },
@@ -168,6 +168,7 @@ const NATIONALITY_GROUPS: { target: string; terms: string[] }[] = [
   { target: "GCC", terms: ["gcc national", "gcc nationals"] },
   { target: "Pakistan", terms: ["pakistani national", "pakistani nationals"] },
   { target: "India", terms: ["indian national", "indian nationals"] },
+  { target: "Australia", terms: ["australian citizen", "australian citizens", "australian citizenship"] },
   { target: "United Kingdom", terms: ["british citizen", "british citizens", "uk citizen", "uk national"] },
 ];
 
@@ -265,6 +266,6 @@ export function extractJobRequirements(title: string, description: string): JobR
     minExperienceYears: exp.years,
     experienceEvidence: exp.evidence,
     degree: extractDegree(sentences),
-    restrictions: extractRestrictions(sentences),
+    restrictions: extractRestrictions([title, ...sentences]),
   };
 }

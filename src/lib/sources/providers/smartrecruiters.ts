@@ -10,7 +10,7 @@
  * The company identifier comes from the company's jobs.smartrecruiters.com/<identifier> address.
  */
 import { baseUrl, fetchJson } from "../http";
-import { cleanLine, countryNameFromCode, detectCountryAndCity, detectWorkArrangement, htmlToText, toIso } from "../text";
+import { cleanLine, countryCodeFromName, countryNameFromCode, detectCountryAndCity, detectWorkArrangement, htmlToText, toIso } from "../text";
 import { emptyJob, filterRelevant, safeUrl } from "../common";
 import { ProviderError, type HealthResult, type JobSourceProvider, type NormalisedJob, type ProviderSearchResult, type SearchOptions, type SearchQuery } from "../types";
 
@@ -54,6 +54,8 @@ export class SmartRecruitersProvider implements JobSourceProvider {
   constructor(
     private readonly companyId: string,
     private readonly companyName: string | null,
+    /** Worldwide employers: only these countries are searched. */
+    private readonly countries: string[] = [],
   ) {
     this.displayName = `SmartRecruiters: ${companyName || companyId}`;
   }
@@ -70,10 +72,11 @@ export class SmartRecruitersProvider implements JobSourceProvider {
     return `${baseUrl("SMARTRECRUITERS_BASE_URL", "https://api.smartrecruiters.com")}/v1/companies/${encodeURIComponent(this.companyId)}/postings`;
   }
 
-  private async list(maxDaysOld?: number): Promise<SrList> {
+  private async list(maxDaysOld?: number, country?: string): Promise<SrList> {
     if (!this.isConfigured()) throw new ProviderError("invalid_config", "SmartRecruiters: the company identifier is not valid.");
     const params = new URLSearchParams({ limit: "100", offset: "0" });
     if (maxDaysOld) params.set("releasedAfter", new Date(Date.now() - maxDaysOld * 86_400_000).toISOString());
+    if (country) params.set("country", country);
     try {
       const res = await fetchJson<SrList>(`${this.base()}?${params}`, { label: `SmartRecruiters "${this.companyId}"`, attempts: 3 });
       if (!Array.isArray(res.content)) throw new ProviderError("invalid_response", `SmartRecruiters "${this.companyId}": answered without a postings list.`);
@@ -90,11 +93,14 @@ export class SmartRecruitersProvider implements JobSourceProvider {
   }
 
   async searchJobs(queries: SearchQuery[], options: SearchOptions): Promise<ProviderSearchResult> {
-    const res = await this.list(options.maxDaysOld);
+    const codes = this.countries.map((c) => countryCodeFromName(c)).filter((c): c is string => !!c);
+    const pages = [];
+    for (const c of codes.length ? codes : [undefined]) pages.push(await this.list(options.maxDaysOld, c));
+    const res: SrList = { totalFound: pages.reduce((n, p) => n + (p.totalFound ?? 0), 0), content: pages.flatMap((p) => p.content!) };
     const listed = res.content!.map((p) => this.normaliseJob(p)).filter((j): j is NormalisedJob => j !== null);
     // Titles first (the list has no description), then full details for the relevant ones.
     const relevant = filterRelevant(listed, queries).slice(0, SMARTRECRUITERS_DETAILS_PER_RUN);
-    let requests = 1;
+    let requests = pages.length;
     const jobs: NormalisedJob[] = [];
     for (const j of relevant) {
       const id = String(j.raw.posting_id);
@@ -107,7 +113,7 @@ export class SmartRecruitersProvider implements JobSourceProvider {
       }
     }
     const notes = [`${res.totalFound ?? listed.length} postings, ${relevant.length} HSE-related.`];
-    return { jobs, totalReported: res.totalFound ?? listed.length, pagesFetched: 1, requestsMade: requests, notes };
+    return { jobs, totalReported: res.totalFound ?? listed.length, pagesFetched: pages.length, requestsMade: requests, notes };
   }
 
   normaliseJob(input: unknown): NormalisedJob | null {
@@ -116,7 +122,7 @@ export class SmartRecruitersProvider implements JobSourceProvider {
     if (!title || !raw.id) return null;
     const loc = raw.location ?? {};
     const country = loc.country && /^[a-z]{2}$/i.test(loc.country) ? countryNameFromCode(loc.country.toLowerCase()) : cleanLine(loc.country);
-    const location = cleanLine([loc.city, loc.region, country].filter(Boolean).join(", ")) ?? null;
+    const location = cleanLine([loc.city, loc.region?.toLowerCase() === loc.country?.toLowerCase() ? null : loc.region, country].filter(Boolean).join(", ")) ?? null;
     const detected = detectCountryAndCity(location ?? "");
     const sections = raw.jobAd?.sections ?? {};
     const description = ["jobDescription", "qualifications", "additionalInformation", "companyDescription"]

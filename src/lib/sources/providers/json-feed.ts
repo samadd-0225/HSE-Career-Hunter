@@ -5,11 +5,15 @@
  * department, employment_type, is_remote, application_url }] }).
  * The app finds the file only from the jobs page's own code, never by guessing.
  */
-import { fetchJson, validatePublicUrl } from "../http";
+import { fetchJson, fetchText, validatePublicUrl } from "../http";
 import { robotsAllows } from "../robots";
 import { cleanLine, detectCountryAndCity, detectWorkArrangement, htmlToText, toIso } from "../text";
+import { extractJobPostings, CareerPageProvider } from "./career-page";
 import { emptyJob, filterRelevant, safeUrl } from "../common";
 import { ProviderError, type HealthResult, type JobSourceProvider, type NormalisedJob, type ProviderSearchResult, type SearchOptions, type SearchQuery } from "../types";
+
+/** Job pages opened per run to read the full advert (the list has titles only). */
+export const JSON_FEED_PAGES_PER_RUN = 15;
 
 interface FeedJob {
   id?: string | number;
@@ -55,6 +59,8 @@ export class JsonFeedProvider implements JobSourceProvider {
   constructor(
     private readonly url: string,
     private readonly companyName: string | null,
+    /** Job pages read in earlier runs. */
+    private readonly known: Set<string> = new Set(),
   ) {
     this.displayName = `Career site: ${companyName || safeHost(url)}`;
   }
@@ -84,11 +90,51 @@ export class JsonFeedProvider implements JobSourceProvider {
   }
 
   async searchJobs(queries: SearchQuery[], options: SearchOptions): Promise<ProviderSearchResult> {
-    void options; // The list has no dates; new jobs count from when the app first finds them.
     const raw = await this.load();
     const all = raw.map((j) => this.normaliseJob(j)).filter((j): j is NormalisedJob => j !== null);
-    const jobs = filterRelevant(all, queries);
-    return { jobs, totalReported: all.length, pagesFetched: 1, requestsMade: 1, notes: [`${all.length} open jobs in the list, ${jobs.length} HSE-related.`] };
+    const relevant = filterRelevant(all, queries);
+    const jobs: NormalisedJob[] = relevant.filter((j) => j.description);
+    // Titles alone can't be matched or dated, so each new job's own page is read.
+    const unread = relevant.filter((j) => !j.description && !this.known.has(j.jobUrl!));
+    const read: string[] = [];
+    let requests = 1;
+    let refused = false;
+    for (const j of unread) {
+      let full: NormalisedJob | "refused" | null = null;
+      if (!refused && requests <= JSON_FEED_PAGES_PER_RUN) {
+        requests++;
+        full = await this.readPage(j);
+      }
+      if (full === "refused") refused = true;
+      else if (full) read.push(j.jobUrl!);
+      // Without its page the job is still listed by title (and its page is tried again on the next run).
+      jobs.push(full && full !== "refused" ? full : j);
+    }
+    const notes = [`${all.length} open jobs in the list, ${relevant.length} HSE-related, ${read.length} new adverts read (${options.maxDaysOld ?? "any"} days are kept).`];
+    if (refused) notes.push("This site doesn't let apps open its job pages, so these jobs show a title only. Open them on the site to read the advert.");
+    return { jobs, totalReported: all.length, pagesFetched: requests, requestsMade: requests, notes, state: { read_pages: [...read, ...this.known].slice(0, 1500) } };
+  }
+
+  /**
+   * The job with the text and dates its own page publishes; null when the page
+   * can't be read now. "refused" when the site turns apps away (robots.txt or a
+   * bot check): the app doesn't try to get around that.
+   */
+  private async readPage(job: NormalisedJob): Promise<NormalisedJob | "refused" | null> {
+    const v = validatePublicUrl(job.jobUrl!);
+    if (!v.ok) return job;
+    try {
+      if (!(await robotsAllows(v.url))) return "refused";
+      const res = await fetchText(v.url.toString(), { label: "Job page", attempts: 1, headers: { Accept: "text/html,application/xhtml+xml" } });
+      if (res.status === 401 || res.status === 403) return "refused";
+      if (res.status !== 200) return null;
+      const posting = extractJobPostings(res.text)[0];
+      const full = posting ? new CareerPageProvider(job.jobUrl!, this.companyName).normaliseJob(posting) : null;
+      if (!full) return job;
+      return { ...job, description: full.description, postedAt: job.postedAt ?? full.postedAt, deadlineAt: full.deadlineAt, employmentType: job.employmentType ?? full.employmentType };
+    } catch (e) {
+      return e instanceof ProviderError && e.kind === "rate_limited" ? "refused" : null;
+    }
   }
 
   normaliseJob(input: unknown): NormalisedJob | null {

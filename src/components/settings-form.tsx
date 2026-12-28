@@ -28,7 +28,7 @@ export function SettingsForm({ prefs }: { prefs: Preferences }) {
   const [interval, setIntervalMinutes] = useState(INTERVALS.includes(prefs.monitoring_interval_minutes as Interval) ? (prefs.monitoring_interval_minutes as Interval) : 30);
   const [maxAge, setMaxAge] = useState(prefs.max_job_age_days ?? 15);
   const [hideRestricted, setHideRestricted] = useState(prefs.hide_restricted_jobs ?? true);
-  const [onlyEmail, setOnlyEmail] = useState(prefs.only_jobs_with_email ?? true);
+  const [onlyEmail, setOnlyEmail] = useState(prefs.only_jobs_with_email ?? false);
   const [companySite, setCompanySite] = useState(prefs.show_company_site_jobs ?? true);
   const [excludedTitles, setExcludedTitles] = useState((prefs.excluded_title_terms ?? []).join("\n"));
   const [pending, start] = useTransition();

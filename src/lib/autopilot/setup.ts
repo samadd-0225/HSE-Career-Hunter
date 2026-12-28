@@ -31,8 +31,8 @@ export const autopilotDisabled = () => process.env.AUTOPILOT_DISABLED === "true"
 export async function ensureAutopilot(db: Db, userId: string, profile: Profile, prefs: Preferences): Promise<AutopilotResult> {
   const keywords = cvSearchKeywords(profile);
   if (autopilotDisabled()) return { keywords, keywordsChanged: false, sourcesAdded: [], notes: ["Automatic setup is switched off (AUTOPILOT_DISABLED)."] };
-  const plan = autoSources(prefs.preferred_countries, { joobleRegions: joobleRegions(), adzunaConfigured: adzunaConfigured(), adzunaCountries: ADZUNA_COUNTRIES });
-  const stamp = `${profile.updated_at ?? ""}|${prefs.preferred_countries.join(",")}`;
+  const plan = autoSources(prefs.preferred_countries, { joobleRegions: joobleRegions(), adzunaConfigured: adzunaConfigured(), adzunaCountries: ADZUNA_COUNTRIES }, prefs.excluded_countries);
+  const stamp = `${profile.updated_at ?? ""}|${prefs.preferred_countries.join(",")}|${prefs.excluded_countries.join(",")}`;
   if (applied.get(userId) === stamp) return { keywords, keywordsChanged: false, sourcesAdded: [], notes: plan.notes };
 
   let keywordsChanged = false;
