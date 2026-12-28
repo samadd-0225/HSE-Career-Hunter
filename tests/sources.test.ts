@@ -320,7 +320,7 @@ describe("source configuration and queries", () => {
     ];
     const jooble = { provider: "jooble" as const, region: "ae" };
     const r0 = queriesFor(jooble, sets, 0);
-    const r1 = queriesFor(jooble, sets, 1);
+    const r1 = queriesFor(jooble, sets, 4);
     expect(r0.queries.map((q) => q.keyword)).toEqual(["A", "B", "C", "D"]);
     expect(r1.queries.map((q) => q.keyword)).toEqual(["E", "F", "A", "B"]);
     expect(r0.skipped).toBe(2);

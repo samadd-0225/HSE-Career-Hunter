@@ -9,6 +9,7 @@ import type { Db } from "@/lib/db/query";
 import { canonicaliseUrl } from "@/lib/jobs/fingerprint";
 import { scoreJob, TITLE_ONLY_CHARS, type MatchResult } from "@/lib/matching/engine";
 import type { CandidateForMatching } from "@/lib/matching/engine";
+import { quotaBucket, scheduledAllowance, sourceShare } from "./pacing";
 import { ADZUNA_DAILY_LIMIT } from "./providers/adzuna";
 import { JOOBLE_DAILY_LIMIT } from "./providers/jooble";
 import { DuplicateIndex, jobFingerprint, type ExistingJobKey, type ProvenanceEntry } from "./dedupe";
@@ -50,20 +51,10 @@ export interface RunSummary {
   message: string;
 }
 
-/** Keyword searches per API source in a manual run; rotation spreads the keyword list across runs. */
+/** Most keyword searches per API source in one run; rotation spreads the keyword list across runs. */
 export const API_QUERIES_PER_RUN = Number(process.env.SOURCE_API_QUERIES_PER_RUN ?? 4);
 
 export const DAILY_LIMITS: Record<string, number> = { jooble: JOOBLE_DAILY_LIMIT, adzuna: ADZUNA_DAILY_LIMIT };
-
-/**
- * Keyword searches per API source for a scheduled run, so that a full day of
- * runs at this interval stays inside the provider's daily limit.
- */
-export function scheduledQueriesPerRun(provider: "jooble" | "adzuna", intervalMinutes: number): number {
-  const runsPerDay = Math.max(1, Math.floor(1440 / Math.max(15, intervalMinutes)));
-  const pagesPerQuery = provider === "adzuna" ? 2 : 1;
-  return Math.max(1, Math.min(API_QUERIES_PER_RUN, Math.floor(DAILY_LIMITS[provider] / runsPerDay / pagesPerQuery)));
-}
 
 /**
  * Daily request accounting. With a signed-in client the database takes the
@@ -102,12 +93,12 @@ async function gmailAlertReader(db: Db, userId: string): Promise<GmailAlertReade
 
 function optionsFor(config: SourceConfig): SearchOptions {
   if (config.provider === "jooble") return { maxPages: 1, resultsPerPage: 20 };
-  if (config.provider === "adzuna") return { maxPages: 2, resultsPerPage: 50 };
+  if (config.provider === "adzuna") return { maxPages: 1, resultsPerPage: 50 }; // Newest first, so one page is enough.
   return { maxPages: 1, resultsPerPage: 100 };
 }
 
-/** Turns the keyword library into queries for one source. */
-export function queriesFor(config: SourceConfig, sets: KeywordSet[], rotation: number, perRun = API_QUERIES_PER_RUN): { queries: SearchQuery[]; skipped: number } {
+/** Turns the keyword library into queries for one source; `start` is the title it continues from. */
+export function queriesFor(config: SourceConfig, sets: KeywordSet[], start: number, perRun = API_QUERIES_PER_RUN): { queries: SearchQuery[]; skipped: number } {
   const sourceCountry =
     config.provider === "jooble" ? countryNameFromCode(config.region) : config.provider === "adzuna" ? countryNameFromCode(config.country) ?? config.country : null;
   const relevant = sets.filter((s) => !sourceCountry || s.countries.length === 0 || s.countries.some((c) => c.toLowerCase() === sourceCountry.toLowerCase()));
@@ -123,7 +114,6 @@ export function queriesFor(config: SourceConfig, sets: KeywordSet[], rotation: n
   }
   if (config.provider !== "jooble" && config.provider !== "adzuna") return { queries: all, skipped: 0 };
   if (all.length <= perRun) return { queries: all, skipped: 0 };
-  const start = (rotation * perRun) % all.length;
   const picked = Array.from({ length: perRun }, (_, i) => all[(start + i) % all.length]);
   return { queries: picked, skipped: all.length - picked.length };
 }
@@ -224,6 +214,9 @@ async function touchDuplicate(db: Db, userId: string, existing: ExistingJobKey, 
   if (error) throw new Error(`Could not update a duplicate job: ${error.message}`);
 }
 
+/** The message an earlier version saved as an error when a daily limit was reached. */
+const QUOTA_ERROR = /is used up/;
+
 /** A run starts no new source after this long (the server allows 300 seconds). */
 export const RUN_TIME_MS = 220_000;
 
@@ -280,14 +273,25 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
   if (runErr?.code === "23505") return { runId: null, status: "skipped", found: 0, newJobs: 0, duplicates: 0, newAboveMinimum: 0, sources: [], message: "This scheduled slot has already run." };
   if (runErr) throw new Error(`Could not start the run: ${runErr.message}`);
 
-  const { count: runsToday } = await db
-    .from("monitoring_runs")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .gte("started_at", new Date(new Date().toISOString().slice(0, 10)).toISOString());
-  const rotation = Math.max(0, (runsToday ?? 1) - 1);
-
-  const ctx = quotaContext(db, userId);
+  const quota = quotaContext(db, userId);
+  const used = new Map<string, number>();
+  const { data: usage } = await db.from("provider_usage").select("bucket, requests").eq("user_id", userId).eq("usage_date", new Date().toISOString().slice(0, 10));
+  for (const u of (usage ?? []) as { bucket: string; requests: number }[]) used.set(u.bucket, u.requests);
+  const ctx: ProviderContext = {
+    ...quota,
+    reserve: async (bucket) => {
+      const ok = await quota.reserve(bucket);
+      if (ok) used.set(bucket, (used.get(bucket) ?? 0) + 1);
+      return ok;
+    },
+  };
+  // Sources still to come in this run, per API key.
+  const waiting = new Map<string, number>();
+  for (const s of fetchable) {
+    const c = parseStoredConfig(s);
+    const b = c.ok ? quotaBucket(c.config) : null;
+    if (b) waiting.set(b, (waiting.get(b) ?? 0) + 1);
+  }
   const index = await loadIndex(db, userId);
   const titleOnly = await loadTitleOnly(db, userId);
   const stopAt = Date.now() + RUN_TIME_MS;
@@ -306,7 +310,7 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
     try {
       const parsed = parseStoredConfig(source);
       if (!parsed.ok) throw new ProviderError("invalid_config", parsed.error);
-      const lastResult = (source.last_result ?? null) as { state?: Record<string, unknown> } | null;
+      const lastResult = (source.last_result ?? null) as { state?: Record<string, unknown>; next_title?: number } | null;
       const provider = providerFor(parsed.config, { ...ctx, sourceState: lastResult?.state ?? null });
       if (!provider) continue;
       if (!provider.isConfigured()) {
@@ -315,11 +319,24 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
         results.push(result);
         continue;
       }
-      const perRun =
-        opts.trigger === "scheduled" && (parsed.config.provider === "jooble" || parsed.config.provider === "adzuna")
-          ? scheduledQueriesPerRun(parsed.config.provider, opts.intervalMinutes ?? 30)
-          : API_QUERIES_PER_RUN;
-      const { queries, skipped } = queriesFor(parsed.config, opts.keywordSets, rotation, perRun);
+      let perRun = API_QUERIES_PER_RUN;
+      const bucket = quotaBucket(parsed.config);
+      if (bucket) {
+        const limit = DAILY_LIMITS[parsed.config.provider];
+        const allowance = opts.trigger === "scheduled" ? scheduledAllowance(limit, used.get(bucket) ?? 0, opts.intervalMinutes ?? 30) : Math.max(0, limit - (used.get(bucket) ?? 0));
+        perRun = sourceShare(allowance, waiting.get(bucket) ?? 1, API_QUERIES_PER_RUN);
+        waiting.set(bucket, (waiting.get(bucket) ?? 1) - 1);
+        if (perRun === 0) {
+          // Not checked this time, so it goes first in the next run.
+          result.status = "skipped";
+          result.notes.push("Waits for a later run: its daily searches are spread over the day.");
+          if (source.last_error && QUOTA_ERROR.test(source.last_error)) await db.from("job_sources").update({ last_error: null }).eq("id", source.id).eq("user_id", userId);
+          results.push(result);
+          continue;
+        }
+      }
+      const startTitle = lastResult?.next_title ?? 0;
+      const { queries, skipped } = queriesFor(parsed.config, opts.keywordSets, startTitle, perRun);
       if (queries.length === 0 && (parsed.config.provider === "jooble" || parsed.config.provider === "adzuna")) {
         result.status = "skipped";
         result.error = "No search titles yet: upload your CV and the app builds them by itself.";
@@ -377,13 +394,21 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
         result.new_jobs++;
         if (match.score >= opts.minimumScore) goodMatches.push({ jobId: inserted.id, title: job.title, company: job.company, location: job.location ?? job.country, country: job.country ?? null, score: match.score });
       }
-      await db.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5), ...(found.state ? { state: found.state } : {}) } }).eq("id", source.id).eq("user_id", userId);
+      await db.from("job_sources").update({ last_success_at: now, last_error: null, last_checked_at: now, last_result: { found: result.found, new: result.new_jobs, duplicates: result.duplicates, notes: result.notes.slice(0, 5), ...(found.state ? { state: found.state } : {}), ...(bucket && skipped ? { next_title: (startTitle + found.requestsMade) % (queries.length + skipped) } : {}) } }).eq("id", source.id).eq("user_id", userId);
     } catch (e) {
       if (e instanceof ProviderError && e.kind === "not_configured") {
         // Waiting on a permission or setting, not a failure: no alerts, no error badge.
         result.status = "skipped";
         result.error = e.message;
         await db.from("job_sources").update({ last_checked_at: now, last_error: null }).eq("id", source.id).eq("user_id", userId);
+        results.push(result);
+        continue;
+      }
+      if (e instanceof ProviderError && e.kind === "quota_exhausted") {
+        // Today's searches are used up: normal, and it continues after the reset.
+        result.status = "skipped";
+        result.notes.push(e.message);
+        await db.from("job_sources").update({ last_error: null }).eq("id", source.id).eq("user_id", userId);
         results.push(result);
         continue;
       }

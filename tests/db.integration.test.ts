@@ -3,7 +3,7 @@
  * PostgreSQL built by scripts/test-db.sh. Skipped when
  * TEST_DATABASE_URL is not set.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -106,5 +106,47 @@ describe.skipIf(!url)("database layer on PostgreSQL", () => {
 
   it("rejects a malformed user id before touching the database", () => {
     expect(() => mod.createUserDb("1'; drop table jobs; --")).toThrow("Invalid user id.");
+  });
+
+  it("shares one Jooble key between its sources and treats a used-up limit as a wait", async () => {
+    const { runSources } = await import("@/lib/sources/ingest");
+    const { candidate } = await import("./fixtures");
+    const a = mod.createUserDb(A);
+    await a.from("job_sources").delete().eq("user_id", A);
+    vi.stubEnv("JOOBLE_API_KEYS", "ae=test-key");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (_: unknown, init: { body: string }) => {
+      const b = JSON.parse(init.body);
+      asked.push(`${b.location}:${b.keywords}`);
+      return Response.json({ totalCount: 0, jobs: [] });
+    });
+    for (const location of [undefined, "Qatar", "Oman"])
+      await a.from("job_sources").insert({ user_id: A, provider_name: "jooble", source_type: "api", display_name: `Jooble ${location ?? "UAE"}`, configuration: { provider: "jooble", region: "ae", ...(location ? { location } : {}) }, ...(location === "Oman" ? { last_error: "today's limit of 100 requests is used up." } : {}) });
+    const today = new Date().toISOString().slice(0, 10);
+    const run = async () => {
+      await a.from("monitoring_runs").delete().eq("user_id", A);
+      const { data } = await a.from("job_sources").select("*").eq("user_id", A);
+      return runSources({ db: a, userId: A, sources: data!, keywordSets: [{ keywords: ["T1", "T2", "T3", "T4", "T5", "T6"], countries: [], excluded_keywords: [] }], candidate, minimumScore: 70, trigger: "manual" });
+    };
+    try {
+      // 97 of 100 used: one search each, then nothing left.
+      await a.from("provider_usage").delete().eq("user_id", A);
+      await a.from("provider_usage").insert({ user_id: A, bucket: "jooble:ae", usage_date: today, requests: 97 });
+      expect((await run()).status).toBe("succeeded");
+      expect(asked.sort()).toEqual(["Oman:T1", "Qatar:T1", "United Arab Emirates:T1"]);
+      const r = await run();
+      expect(asked).toHaveLength(3);
+      expect(r.sources.filter((s) => s.status === "failed")).toEqual([]);
+      const { data: left } = await a.from("job_sources").select("last_error, last_result").eq("user_id", A);
+      expect(left!.map((s: { last_error: string | null }) => s.last_error)).toEqual([null, null, null]);
+      expect(left!.map((s: { last_result: { next_title: number } }) => s.last_result.next_title)).toEqual([1, 1, 1]);
+      // After the reset each one continues from its second title.
+      await a.from("provider_usage").update({ requests: 97 }).eq("user_id", A);
+      await run();
+      expect(asked.slice(3).sort()).toEqual(["Oman:T2", "Qatar:T2", "United Arab Emirates:T2"]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -48,19 +48,19 @@ export default async function GmailPage({ searchParams }: PageProps<"/gmail">) {
           {status.state === "connected" && (
             <>
               <p className="font-extrabold text-navy-deep">Status: connected{email ? ` as ${email}` : ""}</p>
-              <p className="text-sm text-muted-foreground">Connected on {new Date(status.connectedAt).toLocaleDateString()}. While the Google app is in Testing mode, Google ends the access after about 7 days and you connect again here.</p>
+              <p className="text-sm text-muted-foreground">Connected on {new Date(status.connectedAt).toLocaleDateString()}. If Google ends the access after 7 days, the Google app is still in Testing: in Google Cloud open Audience, press Publish app, then connect once more here.</p>
             </>
           )}
           {status.state === "needs_reconnect" && (
             <>
               <p className="font-extrabold text-navy-deep">Status: needs reconnecting</p>
-              <p className="text-sm text-muted-foreground">{status.error}</p>
+              <p className="text-sm text-muted-foreground">{status.error} To stop this happening every 7 days, first open Audience in Google Cloud and press Publish app.</p>
             </>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
           {(status.state === "not_connected" || status.state === "needs_reconnect") && (
-            <Button asChild><a href="/api/gmail/connect"><Mail />{status.state === "needs_reconnect" ? "Connect Gmail again" : "Connect Gmail"}</a></Button>
+            <Button asChild><a href={status.state === "needs_reconnect" && status.readAlerts ? "/api/gmail/connect?alerts=1" : "/api/gmail/connect"}><Mail />{status.state === "needs_reconnect" ? "Connect Gmail again" : "Connect Gmail"}</a></Button>
           )}
           {status.state === "connected" && !status.readAlerts && <Button asChild><a href="/api/gmail/connect?alerts=1"><Mail />Allow job-alert emails</a></Button>}
           {status.state === "connected" && <Button asChild variant="outline"><a href={gmailDraftsUrl(email)} target="_blank" rel="noopener noreferrer">Open Gmail drafts</a></Button>}

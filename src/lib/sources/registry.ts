@@ -137,6 +137,7 @@ export interface StoredSource {
   configuration: Record<string, unknown>;
   last_result?: Record<string, unknown> | null;
   last_checked_at?: string | Date | null;
+  last_error?: string | null;
 }
 
 /** Reads a stored source's configuration. Returns null for sources that are not fetched (pasted posts, saved searches). */

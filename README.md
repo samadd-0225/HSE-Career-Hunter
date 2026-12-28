@@ -62,7 +62,7 @@ The in-app **Settings** and **Job Sources** pages show which integrations are wo
   - The endpoint needs `Authorization: Bearer $CRON_SECRET`, compared in constant time.
   - It runs each user whose monitoring is on and due (Settings: every 30 min up to once a day). Each user's run is idempotent per 30-minute slot.
   - Runs that never finished are closed after 30 minutes, and runs can't overlap.
-  - Jooble and Adzuna searches per run are sized so a full day of runs stays inside their daily limits.
+  - Jooble and Adzuna searches are spread over the UTC day per API key (`src/lib/sources/pacing.ts`): sources sharing a key take turns, longest-waiting first, and each continues from the search title where it stopped. A used-up daily limit is a wait, not a failure.
   - New jobs at or above your minimum score become in-app notifications, listed in the Monitoring Centre.
   - The endpoint's response and the workflow log contain counts only, never job or personal details.
 - **Dashboard** statistics are computed from your own records only, with a "Needs your attention" list of unread alerts.
@@ -120,7 +120,7 @@ npm run dev               # http://localhost:3000
 6. In the app: Gmail Integration > Connect Gmail. Google shows "Google hasn't verified this app" for apps in Testing: choose Continue, and tick the drafts permission.
 7. For LinkedIn jobs: press **Allow LinkedIn job alerts** (Job Sources or Gmail page) and tick "Read your email messages" as well.
 
-While the Google app is in **Testing**, Google expires the refresh token after 7 days, so the Gmail page asks you to connect again about once a week. Publishing the app removes that limit, but `gmail.compose` is a restricted scope that needs Google's verification for public apps; for a personal app, reconnecting weekly is the simpler route.
+While the Google app is in **Testing**, Google ends the access after 7 days. To stop that, press **Publish app** on the Audience page (status "In production") and connect Gmail once more. Google still shows "Google hasn't verified this app" when you connect; that is expected for a personal app, which Google limits to 100 users ([Manage App Audience](https://support.google.com/cloud/answer/15549945), [When is verification not needed](https://support.google.com/cloud/answer/13464323)). Nobody else can use this site, because `OWNER_EMAILS` locks it.
 
 ## Turning on scheduled monitoring
 
