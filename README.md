@@ -29,7 +29,7 @@ This is a single-owner app. `OWNER_EMAILS` (comma-separated, set in the hosting 
 |---|---|---|
 | 1 | Foundation: auth, database + RLS, dashboard, profile, CV upload, LinkedIn post scoring | **Done** |
 | 2 | Job discovery: Jooble, Adzuna, Greenhouse, Lever, RSS, career pages | **Done** (live API checks: see below) |
-| 3 | Scheduled monitoring (GitHub Actions, every 30 min) | **Done** (goes live once deployed and the secrets are set) |
+| 3 | Scheduled monitoring (Vercel Schedules, every 30 min) | **Done** (goes live once deployed and the secrets are set) |
 | 4 | Job intelligence: filters, saved searches (scoring engine already built in Phase 1) | Done (filters, 70% focus, autopilot search titles) |
 | 5 | Recruiter discovery: contacts stated in adverts, recruitment addresses on employers' own careers pages, each with its source | **Done** |
 | 6 | Application writer: cover letter, email, LinkedIn message, CV choice; edit, regenerate, save | **Done** |
@@ -58,7 +58,8 @@ The in-app **Settings** and **Job Sources** pages show which integrations are wo
   - Jobs are de-duplicated in this order: source + id, canonical URL, employer + title + location, text fingerprint. A job found on several sources keeps every source ("Also found on"). Two different ids from the same source are never merged.
   - New jobs are scored straight away, and each run is recorded in the Monitoring Centre.
 - **Scheduled monitoring**:
-  - `.github/workflows/monitor.yml` calls `POST /api/cron/collect` at minutes 7 and 37 of every hour (UTC), and can also be started by hand from the Actions tab.
+  - Vercel Schedules (`vercel.json`) calls `POST /api/cron/collect` every 30 minutes. On the free plan a run starts up to 15 minutes after its planned time, so due checks use the planned 30-minute slot, not the start time.
+  - `.github/workflows/monitor.yml` is the backup: it calls the same endpoint at minutes 7 and 37 (UTC), and can be started by hand from the Actions tab. Whichever timer comes second finds the slot already done and stops.
   - The endpoint needs `Authorization: Bearer $CRON_SECRET`, compared in constant time.
   - It runs each user whose monitoring is on and due (Settings: every 30 min up to once a day). Each user's run is idempotent per 30-minute slot.
   - Runs that never finished are closed after 30 minutes, and runs can't overlap.
@@ -124,11 +125,11 @@ While the Google app is in **Testing**, Google ends the access after 7 days. To 
 
 ## Turning on scheduled monitoring
 
-1. On the server (e.g. Vercel project settings): set `CRON_SECRET` to 32+ random characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) next to the database settings.
-2. In GitHub, under Settings > Secrets and variables > Actions, add `APP_URL` (the deployed address) and `CRON_SECRET` (the same value).
+1. On the server (e.g. Vercel project settings): set `CRON_SECRET` to 32+ random characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) next to the database settings, then deploy. Vercel reads `vercel.json`, switches the schedule on in production only, and sends the secret by itself. Check it under Observability > Schedules.
+2. For the backup, in GitHub, under Settings > Secrets and variables > Actions, add `APP_URL` (the deployed address) and `CRON_SECRET` (the same value).
 3. In the Actions tab, run "Job monitoring" once by hand and check the Monitoring Centre.
 
-Notes: GitHub can start scheduled runs late or skip them when it is busy; the Monitoring Centre shows the planned slot next to the real start. Because this repository is **public**, GitHub turns off scheduled workflows after 60 days without repository activity (re-enable them in the Actions tab). Until the secrets exist, the workflow exits with a notice instead of failing.
+Notes: GitHub often starts scheduled runs hours late or skips them, which is why it is only the backup; the Monitoring Centre shows the planned slot next to the real start. Because this repository is **public**, GitHub turns off scheduled workflows after 60 days without repository activity (re-enable them in the Actions tab). Until the secrets exist, the workflow exits with a notice instead of failing.
 
 ## Tests
 
@@ -210,7 +211,7 @@ db/tests/                  RLS test (plain PostgreSQL)
 - **"A Gmail draft already exists"**: open Gmail drafts. If you deleted it there, use "I deleted it, create a new one".
 - **No jobs from Jooble for the Gulf or Pakistan**: Jooble keys only search their own country site. Get keys from ae.jooble.org, sa.jooble.org, qa.jooble.org or pk.jooble.org and set `JOOBLE_API_KEYS="ae=KEY,sa=KEY"`.
 - **"Job search problem" alerts**: open the Monitoring Centre for the source's error. A daily-cap message clears at midnight UTC; a 404 means the board or account name changed.
-- **Scheduled runs stopped**: GitHub pauses scheduled workflows after 60 days without repository activity; re-enable "Job monitoring" in the Actions tab. Check that `APP_URL` and `CRON_SECRET` repo secrets match the host.
+- **Scheduled runs stopped**: in Vercel, open the project, then Observability > Schedules, and check that `job-monitoring` is enabled and its last runs returned 200. For the backup: GitHub pauses scheduled workflows after 60 days without repository activity; re-enable "Job monitoring" in the Actions tab. Check that `APP_URL` and `CRON_SECRET` repo secrets match the host.
 - **Build fails at `db:migrate`**: the host's `DATABASE_URL` is wrong or the database is unreachable; the build log shows which migration failed. Migrations are additive and safe to re-run.
 
 ### Job-site alert emails (Indeed, GulfTalent, Bayt, NaukriGulf, Rozee.pk)

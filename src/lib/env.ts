@@ -122,11 +122,11 @@ export function integrationStatuses(): IntegrationStatus[] {
     },
     {
       key: "scheduler",
-      name: "GitHub Actions scheduler (every 30 min)",
+      name: "Automatic search timer (every 30 min)",
       state: cronReady ? "configured" : "awaiting_configuration",
       detail: cronReady
-        ? "Endpoint secret and database are set. Add APP_URL and the same CRON_SECRET as GitHub repository secrets; the Monitoring Centre shows each real run."
-        : "Set CRON_SECRET (32+ random characters) on the server, then add APP_URL and CRON_SECRET as GitHub repository secrets.",
+        ? "Vercel starts a search every 30 minutes, with GitHub Actions as a backup. The Monitoring Centre shows each real run."
+        : "Set CRON_SECRET (32+ random characters) on the server and redeploy.",
       phase: 3,
       envVars: ["CRON_SECRET"],
     },

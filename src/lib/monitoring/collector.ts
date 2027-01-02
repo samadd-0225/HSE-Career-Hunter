@@ -16,7 +16,7 @@ import { runReminders } from "@/lib/notifications/reminders";
 import { rescoreOutdated } from "@/lib/matching/rescore";
 import { removeOldJobs } from "@/lib/jobs/cleanup";
 
-export { isAuthorisedCron, isDue, slotStart } from "./schedule";
+export { isAuthorisedCron, isDue, plannedTime, slotStart } from "./schedule";
 
 export interface UserCollectResult {
   status: "succeeded" | "partial" | "failed" | "skipped" | "not_due" | "error";
@@ -38,7 +38,7 @@ export interface CollectSummary {
 /**
  * `owner` is used only to list who has monitoring switched on. Each user's
  * collection then runs through `forUser(id)`, a connection limited by Row
- * Level Security to that user's own rows.
+ * Level Security to that user's own rows. `now` is the time the run was planned for.
  */
 export async function collectForAllUsers(owner: Db, forUser: (userId: string) => Db, now = new Date()): Promise<CollectSummary> {
   const slot = slotStart(now).toISOString();
@@ -53,14 +53,14 @@ export async function collectForAllUsers(owner: Db, forUser: (userId: string) =>
       const db = forUser(userId);
       const { data: last } = await db
         .from("monitoring_runs")
-        .select("started_at")
+        .select("started_at, scheduled_for")
         .eq("user_id", userId)
         .eq("trigger", "scheduled")
         .neq("status", "skipped")
         .order("started_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (!isDue(prefs.monitoring_interval_minutes, last?.started_at ?? null, now)) {
+      if (!isDue(prefs.monitoring_interval_minutes, last?.scheduled_for ?? last?.started_at ?? null, now)) {
         summary.notDue++;
         summary.results.push({ status: "not_due", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: "Not due yet." });
         continue;
