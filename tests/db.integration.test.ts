@@ -104,6 +104,36 @@ describe.skipIf(!url)("database layer on PostgreSQL", () => {
     expect(data!.map((r) => r.user_id)).toContain(A);
   });
 
+  it("searches each planned slot once, whichever timer calls first", async () => {
+    vi.stubEnv("CRON_SECRET", "s".repeat(40));
+    vi.stubEnv("OWNER_EMAILS", "someone-else@example.test"); // due users stop before any real search
+    // Far ahead, so older runs of other test users never count.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2030-01-15T11:01:00Z") });
+    vi.doMock("@/lib/auth/server", () => ({ getAuth: () => null })); // sign-in needs Next.js; the timer never uses it
+    const { POST } = await import("@/app/api/cron/collect/route");
+    const call = async (planned?: string, secret = "s".repeat(40)) => {
+      const r = await POST(new Request("http://localhost/api/cron/collect", { method: "POST", headers: { authorization: `Bearer ${secret}`, ...(planned ? { "ce-vssscheduledat": planned } : {}) } }));
+      return { status: r.status, ...(await r.json()) };
+    };
+    const a = mod.createUserDb(A);
+    try {
+      await a.from("monitoring_runs").delete().eq("user_id", A);
+      // The last run was planned for 10:30 and started 14 minutes late.
+      await a.from("monitoring_runs").insert({ user_id: A, trigger: "scheduled", status: "succeeded", scheduled_for: "2030-01-15T10:30:00Z", started_at: "2030-01-15T10:44:00Z", idempotency_key: "scheduled:2030-01-15T10:30:00.000Z" });
+      expect(await call("2030-01-15T11:00:00.000Z")).toMatchObject({ status: 200, slot: "2030-01-15T11:00:00.000Z", not_due: 0 });
+      // A repeat of the 10:30 call, arriving after 11:00, is not searched again.
+      expect(await call("2030-01-15T10:31:30.000Z")).toMatchObject({ status: 200, slot: "2030-01-15T10:30:00.000Z", not_due: 1 });
+      // The backup timer sends no planned time.
+      expect(await call()).toMatchObject({ status: 200, slot: "2030-01-15T11:00:00.000Z", not_due: 0 });
+      expect((await call("2030-01-15T11:00:00.000Z", "x".repeat(40))).status).toBe(401);
+    } finally {
+      await a.from("monitoring_runs").delete().eq("user_id", A);
+      vi.useRealTimers();
+      vi.doUnmock("@/lib/auth/server");
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("rejects a malformed user id before touching the database", () => {
     expect(() => mod.createUserDb("1'; drop table jobs; --")).toThrow("Invalid user id.");
   });
@@ -146,36 +176,6 @@ describe.skipIf(!url)("database layer on PostgreSQL", () => {
       expect(asked.slice(3).sort()).toEqual(["Oman:T2", "Qatar:T2", "United Arab Emirates:T2"]);
     } finally {
       vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it("searches each planned slot once, whichever timer calls first", async () => {
-    vi.stubEnv("CRON_SECRET", "s".repeat(40));
-    vi.stubEnv("OWNER_EMAILS", "someone-else@example.test"); // due users stop before any real search
-    // Far ahead, so older runs of other test users never count.
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2030-01-15T11:01:00Z") });
-    vi.doMock("@/lib/auth/server", () => ({ getAuth: () => null })); // sign-in needs Next.js; the timer never uses it
-    const { POST } = await import("@/app/api/cron/collect/route");
-    const call = async (planned?: string, secret = "s".repeat(40)) => {
-      const r = await POST(new Request("http://localhost/api/cron/collect", { method: "POST", headers: { authorization: `Bearer ${secret}`, ...(planned ? { "ce-vssscheduledat": planned } : {}) } }));
-      return { status: r.status, ...(await r.json()) };
-    };
-    const a = mod.createUserDb(A);
-    try {
-      await a.from("monitoring_runs").delete().eq("user_id", A);
-      // The last run was planned for 10:30 and started 14 minutes late.
-      await a.from("monitoring_runs").insert({ user_id: A, trigger: "scheduled", status: "succeeded", scheduled_for: "2030-01-15T10:30:00Z", started_at: "2030-01-15T10:44:00Z", idempotency_key: "scheduled:2030-01-15T10:30:00.000Z" });
-      expect(await call("2030-01-15T11:00:00.000Z")).toMatchObject({ status: 200, slot: "2030-01-15T11:00:00.000Z", not_due: 0 });
-      // A repeat of the 10:30 call, arriving after 11:00, is not searched again.
-      expect(await call("2030-01-15T10:31:30.000Z")).toMatchObject({ status: 200, slot: "2030-01-15T10:30:00.000Z", not_due: 1 });
-      // The backup timer sends no planned time.
-      expect(await call()).toMatchObject({ status: 200, slot: "2030-01-15T11:00:00.000Z", not_due: 0 });
-      expect((await call("2030-01-15T11:00:00.000Z", "x".repeat(40))).status).toBe(401);
-    } finally {
-      await a.from("monitoring_runs").delete().eq("user_id", A);
-      vi.useRealTimers();
-      vi.doUnmock("@/lib/auth/server");
       vi.unstubAllEnvs();
     }
   });
