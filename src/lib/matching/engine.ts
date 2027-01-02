@@ -260,7 +260,7 @@ function titleRelevance(title: string, description: string): { points: number; r
 
 function seniorityAdjustment(title: string, c: CandidateForMatching): { delta: number; reason: string | null } {
   const t = normaliseText(title);
-  if (containsAny(t, SENIORITY_TERMS.tooSenior) && !/assistant manager|assistant/.test(t)) {
+  if (containsAny(t, SENIORITY_TERMS.tooSenior) && !/\b(?:assistant|asst)\b/.test(t)) {
     if (c.totalExperienceYears === null || c.totalExperienceYears < 8) {
       return { delta: -4, reason: "This looks like a senior or management role, which may need more experience than your profile confirms." };
     }

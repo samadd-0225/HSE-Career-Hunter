@@ -24,7 +24,7 @@ export interface CountryCoverage {
   joobleSite: string | null;
 }
 
-const JOOBLE_SITES = new Set(["ae", "sa", "qa", "om", "kw", "bh", "pk", "in", "gb", "au", "ca", "nz", "za", "eg"]);
+const JOOBLE_SITES = new Set(["ae", "sa", "qa", "om", "kw", "bh", "pk", "in", "gb", "au", "ca", "nz", "za", "eg", "sg"]);
 
 export function countryCoverage(countries: string[], sources: StoredSourceLite[]): CountryCoverage[] {
   const enabled = sources.filter((s) => s.enabled);

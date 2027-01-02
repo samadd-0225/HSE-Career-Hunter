@@ -113,6 +113,9 @@ export const COUNTRY_PRIORITY: { country: string; region: string; points: number
   { country: "Pakistan", region: "South Asia", points: 9, aliases: ["pakistan"], cities: ["karachi", "lahore", "islamabad", "rawalpindi", "jhimpir", "hyderabad", "multan", "faisalabad", "peshawar", "quetta", "thatta", "gharo", "port qasim", "sialkot"] },
   { country: "United Kingdom", region: "Europe", points: 8, aliases: ["united kingdom", "uk", "northern ireland", "england", "scotland", "wales", "great britain"], cities: ["london", "manchester", "birmingham", "glasgow", "edinburgh", "aberdeen", "leeds", "bristol"] },
   { country: "Australia", region: "Oceania", points: 8, aliases: ["australia"], cities: ["sydney", "melbourne", "perth", "brisbane", "adelaide", "darwin"] },
+  { country: "Indonesia", region: "Southeast Asia", points: 8, aliases: ["indonesia"], cities: ["jakarta", "surabaya", "balikpapan", "batam", "bekasi", "tangerang", "karawang", "cilegon", "medan", "semarang", "bandung", "makassar", "morowali", "samarinda", "pekanbaru"] },
+  { country: "Malaysia", region: "Southeast Asia", points: 8, aliases: ["malaysia"], cities: ["kuala lumpur", "johor bahru", "johor", "penang", "pulau pinang", "selangor", "shah alam", "petaling jaya", "klang", "kulim", "senai", "pasir gudang", "pengerang", "bintulu", "kuching", "kota kinabalu", "miri", "labuan", "sarawak", "cyberjaya", "putrajaya"] },
+  { country: "Singapore", region: "Southeast Asia", points: 8, aliases: ["singapore"], cities: ["jurong"] },
   { country: "New Zealand", region: "Oceania", points: 8, aliases: ["new zealand"], cities: ["auckland", "wellington", "christchurch"] },
   { country: "Ireland", region: "Europe", points: 7, aliases: ["ireland"], cities: ["dublin", "cork"] },
   { country: "Germany", region: "Europe", points: 7, aliases: ["germany"], cities: ["berlin", "hamburg", "munich"] },
@@ -126,7 +129,6 @@ export const COUNTRY_PRIORITY: { country: string; region: string; points: number
   { country: "Nigeria", region: "Africa", points: 7, aliases: ["nigeria"], cities: ["lagos", "abuja"] },
   { country: "Iraq", region: "Middle East", points: 6, aliases: ["iraq"], cities: ["baghdad", "basra", "erbil"] },
   { country: "Jordan", region: "Middle East", points: 6, aliases: ["jordan"], cities: ["amman"] },
-  { country: "Malaysia", region: "Asia", points: 6, aliases: ["malaysia"], cities: ["kuala lumpur"] },
   { country: "Canada", region: "North America", points: 6, aliases: ["canada"], cities: ["toronto", "calgary", "vancouver"] },
   { country: "United States", region: "North America", points: 6, aliases: ["united states", "usa"], cities: ["houston", "new york"] },
 ];

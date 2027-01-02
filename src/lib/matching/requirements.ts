@@ -169,6 +169,9 @@ const NATIONALITY_GROUPS: { target: string; terms: string[] }[] = [
   { target: "Pakistan", terms: ["pakistani national", "pakistani nationals"] },
   { target: "India", terms: ["indian national", "indian nationals"] },
   { target: "Australia", terms: ["australian citizen", "australian citizens", "australian citizenship"] },
+  { target: "Singapore", terms: ["singaporean only", "singaporeans only", "singapore citizen", "singapore citizens", "singapore citizenship", "only singaporean", "only singaporeans", "singaporean or pr", "singaporeans and prs", "singaporean and pr"] },
+  { target: "Malaysia", terms: ["malaysian only", "malaysians only", "only malaysian", "only malaysians", "malaysian citizen", "malaysian citizens", "malaysian citizenship", "malaysian national", "malaysian nationals", "malaysian nationality"] },
+  { target: "Indonesia", terms: ["indonesian only", "indonesians only", "only indonesian", "only indonesians", "indonesian citizen", "indonesian citizens", "indonesian citizenship", "indonesian national", "indonesian nationals", "indonesian nationality", "warga negara indonesia", "wni"] },
   { target: "United Kingdom", terms: ["british citizen", "british citizens", "uk citizen", "uk national"] },
 ];
 
@@ -187,6 +190,8 @@ function extractRestrictions(sentences: string[]): RestrictionRequirement[] {
     const evidence = sentence.slice(0, 240);
 
     for (const g of NATIONALITY_GROUPS) {
+      // "Malaysian citizens preferred" doesn't close the job to others.
+      if (/\bprefer/.test(s) && ["Singapore", "Malaysia", "Indonesia"].includes(g.target)) continue;
       if (containsAny(s, g.terms)) {
         push({ kind: "nationality", description: `Open to ${g.target === "GCC" ? "GCC" : g.target} nationals only`, targets: [g.target], evidence });
       }

@@ -73,7 +73,7 @@ export const getProfile = cache(async (): Promise<Profile> => {
 export const DEFAULT_PREFERENCES: Preferences = {
   minimum_match_score: 70,
   show_below_minimum: false,
-  preferred_countries: ["Saudi Arabia", "United Arab Emirates", "Qatar", "Oman", "Bahrain", "Kuwait", "Pakistan", "United Kingdom", "Australia", "New Zealand"],
+  preferred_countries: ["Saudi Arabia", "United Arab Emirates", "Qatar", "Oman", "Bahrain", "Kuwait", "Pakistan", "Indonesia", "Malaysia", "Singapore", "United Kingdom", "Australia", "New Zealand"],
   excluded_countries: [],
   monitoring_interval_minutes: 30,
   email_notifications: false,

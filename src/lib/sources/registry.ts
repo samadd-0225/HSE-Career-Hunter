@@ -53,7 +53,7 @@ export const sourceConfigSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("recruitee"), company_slug: z.string().trim().regex(RECRUITEE_COMPANY_RE, "Use the name from <company>.recruitee.com."), company }),
   z.object({ provider: z.literal("smartrecruiters"), company_id: z.string().trim().regex(SMARTRECRUITERS_COMPANY_RE, "Use the name from jobs.smartrecruiters.com/<company>."), company, countries }),
   z.object({ provider: z.literal("oracle_cx"), host: z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.oraclecloud\.com$/, "Use the address of an Oracle careers site (…oraclecloud.com)."), site: z.string().trim().regex(ORACLE_SITE_RE, "Use the site number from …/sites/<site>."), company }),
-  z.object({ provider: z.literal("manatal"), slug: z.string().trim().toLowerCase().regex(MANATAL_SLUG_RE, "Use the name from careers-page.com/<name>."), company }),
+  z.object({ provider: z.literal("manatal"), slug: z.string().trim().toLowerCase().regex(MANATAL_SLUG_RE, "Use the name from careers-page.com/<name>."), company, countries }),
   z.object({ provider: z.literal("selectminds"), host: z.string().trim().toLowerCase().regex(SELECTMINDS_HOST_RE, "Use the address of a …selectminds.com job site."), company }),
   z.object({ provider: z.literal("json_feed"), url: publicUrl, company }),
   z.object({ provider: z.literal("career_site"), url: publicUrl, sitemap: publicUrl.optional(), company, countries, excerpt: z.boolean().optional() }),
@@ -174,7 +174,7 @@ export function providerFor(config: SourceConfig, ctx: ProviderContext): JobSour
     case "oracle_cx":
       return new OracleCxProvider(config.host, config.site, config.company ?? null);
     case "manatal":
-      return new ManatalProvider(config.slug, config.company ?? null);
+      return new ManatalProvider(config.slug, config.company ?? null, config.countries);
     case "selectminds":
       return new SelectMindsProvider(config.host, config.company ?? null, readPages(ctx));
     case "json_feed":
