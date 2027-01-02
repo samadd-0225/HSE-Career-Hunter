@@ -22,9 +22,10 @@ import {
   UNKNOWN_COUNTRY_POINTS,
 } from "./taxonomy";
 import { detectCertificationIds, detectConcepts, extractJobRequirements, type JobRequirements } from "./requirements";
+import { hseRole } from "./role";
 import { clamp, containsAny, normaliseText, uniq } from "./text";
 
-export const SCORING_VERSION = "deterministic-v2";
+export const SCORING_VERSION = "deterministic-v3";
 
 /** An advert shorter than this gives only its title, so the match can't be checked. */
 export const TITLE_ONLY_CHARS = 80;
@@ -415,9 +416,10 @@ export function scoreJob(job: JobForMatching, c: CandidateForMatching): MatchRes
     breakdown.push({ key: "location", label: "Location & preferences", max: 10, points, reasons: [reason] });
   }
 
-  // Gate: a vacancy with no HSE/environmental/sustainability content at all is capped low,
-  // otherwise neutral scores for unstated items would lift unrelated jobs.
-  const isHseRole = TITLE_FAMILIES.some((f) => containsAny(fullText, f.terms)) || req.skillIds.length >= 3;
+  // Gate: a job whose title isn't an HSE title is capped low. Words like "safety" or "compliance"
+  // in the advert don't count: nearly every advert has them, and the neutral points above for
+  // unstated items would then lift unrelated jobs to 80%+.
+  const isHseRole = hseRole(job.title, job.description).isHse;
   const summed = clamp(Math.round(breakdown.reduce((s, b) => s + b.points, 0)), 0, 100);
   const rawScore = isHseRole ? summed : Math.min(summed, 40);
   const anyNotMet = mandatory.some((m) => m.status === "not_met");

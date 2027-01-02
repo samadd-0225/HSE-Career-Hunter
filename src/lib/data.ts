@@ -9,6 +9,7 @@ import { isOwnerEmail } from "@/lib/owner";
 import { isRecent } from "@/lib/freshness";
 import { isAppliedStatus } from "@/lib/tracking/statuses";
 import { hasExcludedTitle, inExcludedCountry, nationalityCountry, regionBlock } from "@/lib/jobs/availability";
+import { belongsInLists } from "@/lib/matching/role";
 import { focusRank } from "@/lib/jobs/focus";
 import { applyRoute, companyEmails, type ApplyRoute } from "@/lib/jobs/apply";
 import { normaliseProfileRow, type Preferences, type Profile } from "@/lib/profile";
@@ -222,6 +223,8 @@ export async function listJobsDetailed(opts: ListJobsOptions = {}): Promise<JobL
     const route = applyRoute(j, emailsByJob.get(j.id), byCompany);
     return { ...j, match, apply_route: route, apply_email: route.kind === "email" ? route.email : null, region_block: regionBlock(j, who) };
   });
+  // Other professions saved by earlier versions are left out.
+  rows = rows.filter((r) => belongsInLists(r, r.match?.manual_score));
   // Jobs you applied to move to the Applied list (whatever their age).
   let hiddenApplied = 0;
   if (!opts.includeApplied) {

@@ -8,7 +8,7 @@ import { scoreJob, type MatchResult } from "@/lib/matching/engine";
 import { toCandidate } from "@/lib/profile";
 import { contentFingerprint } from "@/lib/jobs/fingerprint";
 import { buildApplicationEmail, type EmailDraft } from "@/lib/application/email";
-import { matchRowFor } from "@/lib/sources/ingest";
+import { matchRowFor } from "@/lib/matching/match-row";
 import type { ActionResult } from "./profile";
 
 const LINKEDIN_SOURCE = { provider_name: "linkedin_post", display_name: "LinkedIn post (pasted)", source_type: "manual" } as const;
