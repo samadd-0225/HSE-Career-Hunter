@@ -114,7 +114,7 @@ export function integrationStatuses(): IntegrationStatus[] {
     },
     {
       key: "saved_search",
-      name: "LinkedIn, Indeed and Gulf job sites",
+      name: "LinkedIn, Indeed and other job-site alerts",
       state: "ready",
       detail: "Their sites can't be read by apps, so the app reads the job-alert emails they send to your Gmail (see the box above). The LinkedIn search links open in your browser.",
       phase: 2,

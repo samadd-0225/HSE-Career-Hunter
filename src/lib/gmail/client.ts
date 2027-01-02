@@ -7,7 +7,7 @@ import { GMAIL_READONLY_SCOPE, GoogleOAuthError, googleConfigured, hasComposeSco
 /**
  * Gmail API calls the app makes: users.drafts.create, users.getProfile (to
  * show which address is connected) and, only with the user's read-only
- * permission, users.messages.list/get for LinkedIn job-alert emails. Nothing
+ * permission, users.messages.list/get for job-alert emails. Nothing
  * here can send email: messages.send and drafts.send are never called.
  * https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.drafts/create
  */
@@ -189,6 +189,7 @@ interface GmailPart {
   mimeType?: string;
   body?: { data?: string; size?: number };
   parts?: GmailPart[];
+  headers?: { name?: string; value?: string }[];
 }
 
 /** Message ids matching a Gmail search (users.messages.list). */
@@ -198,8 +199,8 @@ export async function listMessageIds(accessToken: string, q: string, max = 30): 
   return (json?.messages ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string" && /^[0-9a-f]+$/i.test(id));
 }
 
-/** One message's HTML and text bodies and its date (users.messages.get, format=full). */
-export async function getMessageBodies(accessToken: string, id: string): Promise<{ html: string | null; text: string | null; date: string | null }> {
+/** One message's HTML and text bodies, date and sender (users.messages.get, format=full). */
+export async function getMessageBodies(accessToken: string, id: string): Promise<{ html: string | null; text: string | null; date: string | null; from: string | null }> {
   const json = (await gmailFetch(`/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`, accessToken, { method: "GET" })) as { internalDate?: string; payload?: GmailPart };
   let html: string | null = null;
   let text: string | null = null;
@@ -212,5 +213,6 @@ export async function getMessageBodies(accessToken: string, id: string): Promise
   };
   walk(json?.payload);
   const ms = Number(json?.internalDate);
-  return { html, text, date: Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null };
+  const from = json?.payload?.headers?.find((h) => h.name?.toLowerCase() === "from")?.value ?? null;
+  return { html, text, date: Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null, from };
 }
