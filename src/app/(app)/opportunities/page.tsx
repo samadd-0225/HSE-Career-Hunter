@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/shared/page-header";
-import { CountryTabs, FilterBar, HiddenNote, JobList, ThresholdToggle, applyFilters, scoreOf, type JobFilters } from "@/components/jobs/job-list";
+import { CountryTabs, FilterBar, HiddenNote, JobList, SortLinks, ThresholdToggle, applyFilters, scoreOf, type JobFilters } from "@/components/jobs/job-list";
+import { RefreshJobs } from "@/components/jobs/refresh-jobs";
 import { getPreferences, listJobsDetailed } from "@/lib/data";
 import { nationalityLabel } from "@/lib/jobs/availability";
 
@@ -14,7 +15,8 @@ export default async function OpportunitiesPage({ searchParams }: PageProps<"/op
   const filters: JobFilters = Object.fromEntries(Object.entries(rest).filter(([, v]) => typeof v === "string" && v)) as JobFilters;
   const showRestricted = sp.restricted === "1";
   const showNoEmail = sp.noemail === "1";
-  const res = await listJobsDetailed({ sort: "focus", limit: 1000, showRestricted, showNoEmail });
+  const newest = sp.sort === "newest";
+  const res = await listJobsDetailed({ sort: newest ? "newest" : "focus", limit: 1000, showRestricted, showNoEmail });
   const all = res.jobs;
   const aboveLine = all.filter((j) => (scoreOf(j) ?? -1) >= min);
   const pool = showBelow ? all : aboveLine;
@@ -27,10 +29,11 @@ export default async function OpportunitiesPage({ searchParams }: PageProps<"/op
         eyebrow="All opportunities"
         title="Every saved vacancy"
         description={showBelow ? `Showing all ${all.length} saved jobs, including those below your ${min}% minimum.` : `Showing ${aboveLine.length} jobs at ${min}% or above. ${all.length - aboveLine.length} lower-scoring jobs are hidden.`}
-        actions={<ThresholdToggle showing={showBelow} hiddenCount={all.length - aboveLine.length} min={min} href={`/opportunities?${toggleParams.toString()}`} />}
+        actions={<><RefreshJobs /><ThresholdToggle showing={showBelow} hiddenCount={all.length - aboveLine.length} min={min} href={`/opportunities?${toggleParams.toString()}`} /></>}
       />
       <CountryTabs jobs={applyFilters(pool, { ...filters, country: undefined })} preferred={prefs.preferred_countries} current={filters.country} basePath="/opportunities" params={tabParams} />
-      <FilterBar jobs={pool} filters={filters} basePath="/opportunities" extra={showBelow || showRestricted || showNoEmail ? { ...(showBelow ? { below: "1" } : {}), ...(showRestricted ? { restricted: "1" } : {}), ...(showNoEmail ? { noemail: "1" } : {}) } : undefined} />
+      <FilterBar jobs={pool} filters={filters} basePath="/opportunities" extra={showBelow || showRestricted || showNoEmail || newest ? { ...(newest ? { sort: "newest" } : {}), ...(showBelow ? { below: "1" } : {}), ...(showRestricted ? { restricted: "1" } : {}), ...(showNoEmail ? { noemail: "1" } : {}) } : undefined} />
+      <SortLinks basePath="/opportunities" params={tabParams} newest={newest} />
       <HiddenNote basePath="/opportunities" params={sp.below ? { ...(filters as Record<string, string>), below: String(sp.below) } : (filters as Record<string, string>)} hiddenRestricted={res.hiddenRestricted} hiddenNoEmail={res.hiddenNoEmail} showingRestricted={showRestricted} showingNoEmail={showNoEmail} nationality={nationalityLabel(res.nationality)} hiddenApplied={res.hiddenApplied} />
       <JobList
         basePath={filters.q || filters.source ? undefined : "/opportunities"}

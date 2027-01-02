@@ -15,6 +15,7 @@ export interface JobFilters {
   accommodation?: string;
   restricted?: string;
   noemail?: string;
+  sort?: string;
 }
 
 export function applyFilters(jobs: JobWithMatch[], f: JobFilters): JobWithMatch[] {
@@ -62,6 +63,24 @@ export function FilterBar({ jobs, filters, basePath, extra }: { jobs: JobWithMat
       <Button type="submit" size="sm">Apply</Button>
       <Button type="button" size="sm" variant="ghost" asChild><Link href={basePath + (extra ? "?" + new URLSearchParams(extra).toString() : "")}>Reset</Link></Button>
     </form>
+  );
+}
+
+/** Switches a job list between best matches first and most recently found first. */
+export function SortLinks({ basePath, params, newest }: { basePath: string; params: Record<string, string>; newest: boolean }) {
+  const link = (on: boolean) => {
+    const p = new URLSearchParams(params);
+    if (on) p.set("sort", "newest");
+    else p.delete("sort");
+    const qs = p.toString();
+    return qs ? `${basePath}?${qs}` : basePath;
+  };
+  return (
+    <nav aria-label="Sort jobs" className="flex items-center gap-2 text-sm">
+      <span className="font-bold text-muted-foreground">Show</span>
+      <Link href={link(false)} aria-current={newest ? undefined : "true"} className={newest ? "pill-grey" : "pill-cyan"}>Best first</Link>
+      <Link href={link(true)} aria-current={newest ? "true" : undefined} className={newest ? "pill-cyan" : "pill-grey"}>Newest first</Link>
+    </nav>
   );
 }
 
