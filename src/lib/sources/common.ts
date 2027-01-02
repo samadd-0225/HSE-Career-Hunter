@@ -13,10 +13,10 @@ export const HSE_TITLE_TERMS = [
 /** Reserves one request against a daily quota; false means the limit is reached. */
 export type ReserveRequest = (bucket: string) => Promise<boolean>;
 
-/** Read-only access to the user's Gmail, for LinkedIn job-alert emails. */
+/** Read-only access to the user's Gmail, for job-alert emails. */
 export interface GmailAlertReader {
   list(q: string, max: number): Promise<string[]>;
-  get(id: string): Promise<{ html: string | null; text: string | null; date: string | null }>;
+  get(id: string): Promise<{ html: string | null; text: string | null; date: string | null; from?: string | null }>;
 }
 
 export interface ProviderContext {

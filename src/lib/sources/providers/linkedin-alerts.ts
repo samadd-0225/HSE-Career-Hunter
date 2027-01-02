@@ -7,6 +7,7 @@
 import { detectCountryAndCity } from "../text";
 import { emptyJob, type ProviderContext } from "../common";
 import { LINKEDIN_ALERT_QUERY, parseAlertEmail, type AlertJob } from "@/lib/linkedin/alerts";
+import { postedDate } from "@/lib/alerts/job-alerts";
 import { ProviderError, type HealthResult, type JobSourceProvider, type NormalisedJob, type ProviderSearchResult, type SearchOptions, type SearchQuery } from "../types";
 
 /** Alert emails read per run (each email lists several jobs). */
@@ -79,6 +80,7 @@ export class LinkedInAlertsProvider implements JobSourceProvider {
       country: detected.country ?? null,
       city: detected.city ?? null,
       jobUrl: a.url,
+      postedAt: postedDate(a.posted, a.alertDate),
       // The alert email's date: LinkedIn sends alerts for newly posted jobs, so this is when the app learned of it.
       sourceUpdatedAt: a.alertDate ?? null,
       raw: { provider: "linkedin_alerts", via: "gmail_job_alert", alert_date: a.alertDate ?? null },
