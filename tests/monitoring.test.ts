@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isAuthorisedCron, isDue, minutesOverdue, slotStart } from "@/lib/monitoring/schedule";
+import { isAuthorisedCron, isDue, minutesOverdue, plannedTime, SLOT_MINUTES, slotStart } from "@/lib/monitoring/schedule";
 import { API_QUERIES_PER_RUN, queriesFor } from "@/lib/sources/ingest";
 import { quotaBucket, scheduledAllowance, sourceShare } from "@/lib/sources/pacing";
 
@@ -23,14 +24,26 @@ describe("schedule slots", () => {
     expect(slotStart(new Date("2026-12-18T10:37:12Z")).toISOString()).toBe("2026-12-18T10:30:00.000Z");
     expect(slotStart(new Date("2026-12-18T10:07:00Z")).toISOString()).toBe("2026-12-18T10:00:00.000Z");
   });
-  it("is due after the interval, allowing GitHub to start a little early or late", () => {
-    const now = new Date("2026-12-18T11:07:00Z");
+  it("is due once the interval's slots have passed, however late the last run started", () => {
+    const now = new Date("2026-12-18T11:01:00Z");
     expect(isDue(30, null, now)).toBe(true);
-    expect(isDue(30, "2026-12-18T10:37:00Z", now)).toBe(true);
-    expect(isDue(30, "2026-12-18T10:41:00Z", now)).toBe(true); // 26 min: within 5-min tolerance
-    expect(isDue(30, "2026-12-18T10:50:00Z", now)).toBe(false);
-    expect(isDue(120, "2026-12-18T10:07:00Z", now)).toBe(false);
-    expect(isDue(120, "2026-12-18T09:07:00Z", now)).toBe(true);
+    expect(isDue(30, "2026-12-18T10:30:00Z", now)).toBe(true);
+    expect(isDue(30, "2026-12-18T10:44:00Z", now)).toBe(true); // started 14 min late, 17 min ago
+    expect(isDue(30, "2026-12-18T11:00:00Z", now)).toBe(false); // the other timer already ran this slot
+    expect(isDue(30, "2026-12-18T11:30:00Z", now)).toBe(false); // an older run arriving after a newer one
+    expect(isDue(60, "2026-12-18T10:30:00Z", now)).toBe(false);
+    expect(isDue(120, "2026-12-18T09:14:00Z", now)).toBe(true);
+  });
+  it("uses the planned time the timer sends, unless it is missing, wrong or old", () => {
+    const now = new Date("2026-12-18T11:14:30Z");
+    expect(plannedTime("2026-12-18T11:00:00.000Z", now).toISOString()).toBe("2026-12-18T11:00:00.000Z");
+    // Started after the next slot began: still counts for the slot it was planned for.
+    expect(slotStart(plannedTime("2026-12-18T10:59:59Z", now)).toISOString()).toBe("2026-12-18T10:30:00.000Z");
+    for (const bad of [null, "", "soon", "2026-12-18T11:30:00Z", "2026-12-18T08:00:00Z"]) expect(plannedTime(bad, now)).toBe(now);
+  });
+  it("has a Vercel schedule for every 30-minute slot, calling the collection route", () => {
+    const { schedules } = JSON.parse(readFileSync("vercel.json", "utf8"));
+    expect(schedules["job-monitoring"]).toEqual({ schedule: `*/${SLOT_MINUTES} * * * *`, path: "/api/cron/collect", requestMethod: "POST" });
   });
   it("reports a late scheduler only after interval + 30 minutes", () => {
     const now = new Date("2026-12-18T12:00:00Z");

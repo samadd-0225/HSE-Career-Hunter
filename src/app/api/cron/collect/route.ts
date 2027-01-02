@@ -1,11 +1,12 @@
 /**
- * Scheduled job collection. Called every 30 minutes by the GitHub Actions
- * workflow (.github/workflows/monitor.yml) with
+ * Scheduled job collection. Called every 30 minutes by Vercel Schedules
+ * (vercel.json), with the GitHub Actions workflow (.github/workflows/monitor.yml)
+ * as a backup. Both send
  *   Authorization: Bearer <CRON_SECRET>
  * Each user's run is idempotent per 30-minute slot, so a retried or
  * duplicated call does not run the same slot twice.
  */
-import { collectForAllUsers, isAuthorisedCron } from "@/lib/monitoring/collector";
+import { collectForAllUsers, isAuthorisedCron, plannedTime } from "@/lib/monitoring/collector";
 import { createOwnerDb, createUserDb, isDatabaseConfigured } from "@/lib/db/server";
 
 export const maxDuration = 300;
@@ -23,7 +24,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "DATABASE_URL is not set on the server." }, { status: 503, headers: noStore });
   }
   try {
-    const summary = await collectForAllUsers(createOwnerDb(), createUserDb);
+    const summary = await collectForAllUsers(createOwnerDb(), createUserDb, plannedTime(request.headers.get("ce-vssscheduledat"), new Date()));
     // Counts only: no job titles, names or other personal data in the response or workflow logs.
     const body = {
       slot: summary.slot,

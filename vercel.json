@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "job-monitoring": {
+      "schedule": "*/30 * * * *",
+      "path": "/api/cron/collect",
+      "requestMethod": "POST"
+    }
+  }
+}

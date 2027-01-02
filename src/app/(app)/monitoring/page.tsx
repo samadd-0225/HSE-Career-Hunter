@@ -52,7 +52,7 @@ export default async function MonitoringPage() {
       <PageHeader
         eyebrow="Monitoring centre"
         title="Scheduled job checks"
-        description="Real run records only. GitHub's scheduler can start runs late or skip them when it is busy, so the planned slot is shown next to the actual start time."
+        description="Real run records only. A run can start up to 15 minutes after its planned time, so the planned slot is shown next to the actual start time."
       />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[

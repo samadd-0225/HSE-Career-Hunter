@@ -1,5 +1,6 @@
-# Scheduled job monitoring for HSE Career Hunter.
-# Calls the app's protected collection endpoint every 30 minutes.
+# Backup timer for HSE Career Hunter. The main timer is Vercel Schedules (vercel.json).
+# Calls the app's protected collection endpoint; a 30-minute slot that has
+# already been searched is not searched again.
 # Needs two repository secrets (Settings > Secrets and variables > Actions):
 #   APP_URL      the deployed app, e.g. https://your-app.vercel.app
 #   CRON_SECRET  the same value as the app's CRON_SECRET (32+ characters)
