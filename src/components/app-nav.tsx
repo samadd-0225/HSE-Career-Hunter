@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 export const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/discover", label: "Discover Jobs", icon: Search },
-  { href: "/matches", label: "Best Matches (70%+)", icon: Star },
+  { href: "/matches", label: "Best Matches", icon: Star },
   { href: "/opportunities", label: "All Opportunities", icon: Briefcase },
   { href: "/applied", label: "Applied Jobs", icon: CheckSquare },
   { href: "/recruiters", label: "Recruiters", icon: Users },
@@ -28,7 +28,7 @@ export const NAV_ITEMS = [
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
-function NavList({ onNavigate, counts }: { onNavigate?: () => void; counts?: Record<string, number> }) {
+function NavList({ onNavigate, counts, minScore }: { onNavigate?: () => void; counts?: Record<string, number>; minScore: number }) {
   const pathname = usePathname();
   return (
     <nav className="space-y-1" aria-label="Main">
@@ -47,7 +47,7 @@ function NavList({ onNavigate, counts }: { onNavigate?: () => void; counts?: Rec
             )}
           >
             <Icon className={cn("size-[18px]", active ? "text-yellow" : "text-muted-foreground group-hover:text-cyan-ink")} />
-            <span className="flex-1">{label}</span>
+            <span className="flex-1">{href === "/matches" ? `${label} (${minScore}%+)` : label}</span>
             {count ? (
               <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-bold", active ? "bg-yellow text-navy-deep" : "bg-yellow/20 text-yellow-ink")}>{count}</span>
             ) : null}
@@ -58,16 +58,16 @@ function NavList({ onNavigate, counts }: { onNavigate?: () => void; counts?: Rec
   );
 }
 
-export function Sidebar({ counts }: { counts?: Record<string, number> }) {
+export function Sidebar({ counts, minScore }: { counts?: Record<string, number>; minScore: number }) {
   return (
     <aside className="sticky top-0 hidden h-screen w-[270px] shrink-0 flex-col gap-6 border-r border-border bg-white/70 px-4 py-6 backdrop-blur-md lg:flex">
       <div className="px-2"><Brand /></div>
-      <div className="flex-1 overflow-y-auto"><NavList counts={counts} /></div>
+      <div className="flex-1 overflow-y-auto"><NavList counts={counts} minScore={minScore} /></div>
     </aside>
   );
 }
 
-export function MobileNav({ counts }: { counts?: Record<string, number> }) {
+export function MobileNav({ counts, minScore }: { counts?: Record<string, number>; minScore: number }) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -80,7 +80,7 @@ export function MobileNav({ counts }: { counts?: Record<string, number> }) {
         <SheetHeader className="px-1">
           <SheetTitle><Brand /></SheetTitle>
         </SheetHeader>
-        <NavList counts={counts} onNavigate={() => setOpen(false)} />
+        <NavList counts={counts} minScore={minScore} onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );

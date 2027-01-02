@@ -28,7 +28,7 @@ export type GmailStatus =
   | { state: "not_configured" }
   | { state: "not_connected" }
   | { state: "connected"; email: string | null; connectedAt: string; readAlerts: boolean }
-  | { state: "needs_reconnect"; email: string | null; error: string };
+  | { state: "needs_reconnect"; email: string | null; error: string; readAlerts: boolean };
 
 export async function getConnection(db: Db, userId: string): Promise<GmailConnection | null> {
   const { data, error } = await db.from("gmail_connections").select("*").eq("user_id", userId).maybeSingle<GmailConnection>();
@@ -40,7 +40,7 @@ export async function gmailStatus(db: Db, userId: string): Promise<GmailStatus> 
   const conn = await getConnection(db, userId);
   if (!googleConfigured()) return { state: "not_configured" };
   if (!conn) return { state: "not_connected" };
-  if (conn.last_error) return { state: "needs_reconnect", email: conn.google_email, error: conn.last_error };
+  if (conn.last_error) return { state: "needs_reconnect", email: conn.google_email, error: conn.last_error, readAlerts: hasReadScope(conn.scope) };
   return { state: "connected", email: conn.google_email, connectedAt: conn.connected_at, readAlerts: hasReadScope(conn.scope) };
 }
 

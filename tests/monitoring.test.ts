@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isAuthorisedCron, isDue, minutesOverdue, slotStart } from "@/lib/monitoring/schedule";
-import { queriesFor, scheduledQueriesPerRun } from "@/lib/sources/ingest";
+import { API_QUERIES_PER_RUN, queriesFor } from "@/lib/sources/ingest";
+import { quotaBucket, scheduledAllowance, sourceShare } from "@/lib/sources/pacing";
 
 const SECRET = "s".repeat(40);
 
@@ -39,19 +40,51 @@ describe("schedule slots", () => {
 });
 
 describe("API budgets for scheduled runs", () => {
-  it("keeps a day of 30-minute runs inside Jooble's 100 requests", () => {
-    const perRun = scheduledQueriesPerRun("jooble", 30);
-    expect(perRun).toBe(2);
-    expect(perRun * 48).toBeLessThanOrEqual(100);
-    expect(scheduledQueriesPerRun("jooble", 1440)).toBe(4);
+  /** A day of runs on one key shared by several sources, at the given gap between runs. */
+  function day(limit: number, sources: number, gap: number, used = 0) {
+    const order = Array.from({ length: sources }, (_, id) => id);
+    const searches = Array<number>(sources).fill(0);
+    let last = 0;
+    for (let m = 0; m < 1440; m += gap) {
+      const now = new Date(Date.UTC(2026, 11, 28, 0, m));
+      let left = sources;
+      const done: number[] = [];
+      for (const id of order) {
+        const n = sourceShare(scheduledAllowance(limit, used, gap, now), left--, API_QUERIES_PER_RUN);
+        if (!n) continue;
+        used += n;
+        searches[id] += n;
+        last = m;
+        done.push(id);
+      }
+      order.push(...done.map((id) => order.splice(order.indexOf(id), 1)[0]));
+    }
+    return { used, searches, last };
+  }
+  it.each([30, 60])("five sources on one key last all day and share it fairly (every %i minutes)", (gap) => {
+    const r = day(100, 5, gap);
+    expect(r.used).toBe(100);
+    expect(r.last).toBeGreaterThanOrEqual(1440 - gap);
+    expect(Math.max(...r.searches) - Math.min(...r.searches)).toBeLessThanOrEqual(5);
   });
-  it("never drops below one search per run", () => {
-    expect(scheduledQueriesPerRun("adzuna", 30)).toBeGreaterThanOrEqual(1);
+  it("a small daily cap is spread too", () => {
+    const r = day(10, 1, 30);
+    expect(r.used).toBe(10);
+    expect(r.last).toBeGreaterThan(1300);
   });
-  it("rotates through keywords with the scheduled budget", () => {
+  it("waits after a manual search used more than the day's share", () => {
+    expect(scheduledAllowance(100, 60, 30, new Date("2026-12-28T06:00:00Z"))).toBe(0);
+    expect(scheduledAllowance(100, 100, 30, new Date("2026-12-28T23:50:00Z"))).toBe(0);
+  });
+  it("sources on the same key share one bucket", () => {
+    expect(quotaBucket({ provider: "jooble", region: "ae", location: "Qatar" })).toBe(quotaBucket({ provider: "jooble", region: "ae" }));
+    expect(quotaBucket({ provider: "adzuna", country: "au" })).toBe("adzuna");
+    expect(quotaBucket({ provider: "workable_search", country: "sa" })).toBeNull();
+  });
+  it("continues from the title where the last search stopped", () => {
     const sets = [{ keywords: ["A", "B", "C", "D", "E"], countries: [], excluded_keywords: [] }];
     const cfg = { provider: "jooble" as const, region: "ae" };
-    const seen = [0, 1, 2].flatMap((r) => queriesFor(cfg, sets, r, 2).queries.map((q) => q.keyword));
+    const seen = [0, 2, 4].flatMap((start) => queriesFor(cfg, sets, start, 2).queries.map((q) => q.keyword));
     expect(seen).toEqual(["A", "B", "C", "D", "E", "A"]);
   });
 });

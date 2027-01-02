@@ -8,24 +8,24 @@ import { APPLIED_OR_LATER } from "@/lib/tracking/statuses";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const { user, db } = await requireUser();
-  const [profile, prefs, best, { count: unread }, { data: appRows }] = await Promise.all([
+  const prefs = await getPreferences();
+  const minScore = prefs.minimum_match_score;
+  const [profile, best, { count: unread }, { data: appRows }] = await Promise.all([
     getProfile(),
-    getPreferences(),
-    listJobs({ minScore: 70, limit: 1000 }),
+    listJobs({ minScore, limit: 1000 }),
     db.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null),
     db.from("applications").select("status").in("status", APPLIED_OR_LATER),
   ]);
-  const minScore = prefs.minimum_match_score;
   const counts = { "/matches": best.filter((j) => (j.match?.manual_score ?? j.match?.score ?? 0) >= minScore).length, "/notifications": unread ?? 0, "/applied": (appRows ?? []).length };
   const name = profile.full_name || user.email || "Your account";
   const initials = name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
   return (
     <div className="flex min-h-screen">
-      <Sidebar counts={counts} />
+      <Sidebar counts={counts} minScore={minScore} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-white/82 px-4 py-3 backdrop-blur-[14px] sm:px-6">
-          <MobileNav counts={counts} />
+          <MobileNav counts={counts} minScore={minScore} />
           <div className="min-w-0 flex-1">
             <p className="eyebrow hidden sm:block">Environmental | Health | Safety</p>
           </div>
