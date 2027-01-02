@@ -71,7 +71,7 @@ export const COUNTRY_CODES: Record<string, string> = {
   "Saudi Arabia": "sa", "United Arab Emirates": "ae", Qatar: "qa", Oman: "om", Bahrain: "bh", Kuwait: "kw", Pakistan: "pk",
   "United Kingdom": "gb", Australia: "au", "New Zealand": "nz", Ireland: "ie", Germany: "de", Netherlands: "nl", Poland: "pl",
   Spain: "es", Egypt: "eg", Morocco: "ma", "South Africa": "za", Kenya: "ke", Nigeria: "ng", Iraq: "iq", Jordan: "jo",
-  Malaysia: "my", Canada: "ca", "United States": "us",
+  Malaysia: "my", Singapore: "sg", Indonesia: "id", Canada: "ca", "United States": "us",
 };
 const CODE_TO_COUNTRY = Object.fromEntries(Object.entries(COUNTRY_CODES).map(([k, v]) => [v, k]));
 CODE_TO_COUNTRY.uk = "United Kingdom";

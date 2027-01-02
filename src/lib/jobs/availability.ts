@@ -99,11 +99,17 @@ export function inExcludedCountry(job: { country: string | null; location: strin
   });
 }
 
-/** True when the title contains one of the owner's excluded phrases (case and "&"/"and" insensitive). */
+/**
+ * True when the title contains one of the owner's excluded phrases (case and "&"/"and" insensitive).
+ * "HSE Manager" doesn't exclude an assistant manager ("Assistant HSE Manager", "Assistant Manager - HSE"):
+ * the owner wants those jobs (2027-01-02). A phrase that itself says "assistant" still does.
+ */
 export function hasExcludedTitle(title: string, terms: string[]): boolean {
   const t = ` ${norm(title.replace(/&/g, " and "))} `;
+  const assistantManager = /\b(?:assistant|asst)\b.*\bmanager\b/.test(t);
   return terms.some((x) => {
     const n = norm(x.replace(/&/g, " and "));
+    if (assistantManager && /\bmanager\b/.test(n) && !/\b(?:assistant|asst)\b/.test(n)) return false;
     return !!n && t.includes(` ${n} `);
   });
 }

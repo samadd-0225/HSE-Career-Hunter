@@ -19,7 +19,7 @@ describe("cvSearchKeywords", () => {
     expect(k[0]).toBe("EHS Engineer");
     expect(k).toEqual(expect.arrayContaining(["HSE Engineer", "HSE Officer", "Environmental Engineer", "E&S Specialist"]));
     expect(k).not.toContain("Technical Content Writer");
-    expect(k.some((x) => /manager/i.test(x))).toBe(false);
+    expect(k.filter((x) => /manager/i.test(x))).toEqual(["Assistant HSE Manager"]); // no full manager titles
     expect(new Set(k.map((x) => x.toLowerCase())).size).toBe(k.length);
   });
   it("adds manager titles only with 6+ years", () => {
@@ -39,9 +39,9 @@ describe("autoSources", () => {
     const q = autoSources(prefs, { joobleRegions: ["ae", "us"], adzunaConfigured: false, adzunaCountries: {} });
     expect(q.sources.filter((s) => s.provider === "jooble")).toEqual([{ provider: "jooble", region: "ae" }, { provider: "jooble", region: "ae", location: "Qatar" }]);
   });
-  it("picks the best-ranked Adzuna country and the curated Gulf boards", () => {
+  it("picks the two best-ranked Adzuna countries and the curated Gulf boards", () => {
     const p = autoSources(prefs, { joobleRegions: [], adzunaConfigured: true, adzunaCountries: { gb: "United Kingdom", au: "Australia" } });
-    expect(p.sources.filter((s) => s.provider === "adzuna")).toEqual([{ provider: "adzuna", country: "gb" }]);
+    expect(p.sources.filter((s) => s.provider === "adzuna")).toEqual([{ provider: "adzuna", country: "gb" }, { provider: "adzuna", country: "au" }]);
     expect(p.sources.filter((s) => s.provider === "workable" || s.provider === "recruitee").length).toBe(CURATED_BOARDS.length);
   });
   it("every curated board passes source validation", () => {

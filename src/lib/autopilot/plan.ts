@@ -44,11 +44,11 @@ export const CURATED_BOARDS: { config: SourceConfig; countries: string[]; eviden
 ];
 
 /** Countries kept from employers and agencies that hire worldwide. */
-const FOCUS = ["Saudi Arabia", "Pakistan", "Australia", "United Arab Emirates", "Qatar", "Oman", "Bahrain", "Kuwait"];
+const FOCUS = ["Saudi Arabia", "Pakistan", "Australia", "United Arab Emirates", "Qatar", "Oman", "Bahrain", "Kuwait", "Indonesia", "Malaysia", "Singapore"];
 
 /**
  * Employers' career sites and recruitment agencies checked automatically.
- * Each was read by the app's own code on 2026-12-28 (evidence: what it listed).
+ * Each was read by the app's own code on 2026-12-28 or 2027-01-02 (evidence: what it listed).
  */
 export const CURATED_SITES: { config: SourceConfig; countries: string[]; evidence: string }[] = [
   { config: { provider: "career_site", url: "https://careers.acwapower.com/", company: "ACWA Power" }, countries: ["Saudi Arabia", "United Arab Emirates", "Oman"], evidence: "HSE Officer, HSE Supervisor, HSSE Supervisor, HSE Lead" },
@@ -69,6 +69,22 @@ export const CURATED_SITES: { config: SourceConfig; countries: string[]; evidenc
   { config: { provider: "manatal", slug: "hr-ways-3", company: "HR Ways" }, countries: ["Pakistan"], evidence: "Pakistani agency: HSE Engineer (Libya, from Pakistan)" },
   { config: { provider: "manatal", slug: "virtucruit", company: "Virtucruit" }, countries: ["Saudi Arabia"], evidence: "agency: Safety Officer, Health and Safety Officer, HSE Manager (Saudi Arabia)" },
   { config: { provider: "manatal", slug: "talent-at", company: "Talent at" }, countries: ["Saudi Arabia"], evidence: "agency: HSE Engineer - Construction (Saudi Arabia)" },
+  // Indonesia, Malaysia and Singapore (read 2027-01-02; only agencies that posted jobs in the last 60 days).
+  { config: { provider: "oracle_cx", host: "epuc.fa.ap1.oraclecloud.com", site: "CX_1", company: "PETRONAS" }, countries: ["Malaysia"], evidence: "careers.petronas.com runs on this Oracle site; not read from the build machine, so the first live run is its test" },
+  { config: { provider: "career_site", url: "https://recruitment.tenaris.com/", company: "Tenaris", countries: FOCUS }, countries: ["Indonesia", "Saudi Arabia"], evidence: "HSE Manager (Cilegon, Indonesia)" },
+  { config: { provider: "smartrecruiters", company_id: "SGS", company: "SGS", countries: FOCUS }, countries: ["Malaysia", "Singapore"], evidence: "HSE Executive / Senior HSE Executive (Malaysia), Assistant Engineer EHS (Singapore)" },
+  { config: { provider: "manatal", slug: "mubadalaenergy", company: "Mubadala Energy", countries: FOCUS }, countries: ["Indonesia"], evidence: "employer: Engineer HSSE Drilling, Engineer Environmental & ESG (Jakarta)" },
+  { config: { provider: "manatal", slug: "opacbarata", company: "OPAC Barata", countries: FOCUS }, countries: ["Indonesia"], evidence: "employer: Safety Officer (Balikpapan)" },
+  { config: { provider: "manatal", slug: "pt-apex-nusantara-indo", company: "PT Apex Nusantara Indo", countries: FOCUS }, countries: ["Indonesia"], evidence: "agency: HSE Officer, Safety Officer" },
+  { config: { provider: "manatal", slug: "port-of-tanjung-pelepas-sdn-bhd", company: "Port of Tanjung Pelepas", countries: FOCUS }, countries: ["Malaysia"], evidence: "employer: Executive, Safety Specialist HSE" },
+  { config: { provider: "manatal", slug: "hirehub-management-sdn-bhd", company: "HireHub Management", countries: FOCUS }, countries: ["Malaysia"], evidence: "agency: Assistant EHS Manager (Senai), EHS Engineer, EHS Coordinator" },
+  { config: { provider: "manatal", slug: "elsa-talent-solutions-sdn-bhd", company: "Elsa Talent Solutions", countries: FOCUS }, countries: ["Malaysia"], evidence: "agency: HSE Specialist (Kuala Lumpur), Site Safety Supervisor" },
+  { config: { provider: "manatal", slug: "uprighttalent", company: "Upright Talent", countries: FOCUS }, countries: ["Malaysia"], evidence: "agency: Safety Officer" },
+  { config: { provider: "manatal", slug: "mindegroup", company: "Minde Group", countries: FOCUS }, countries: ["Malaysia"], evidence: "agency: SHE Executive (Pasir Gudang)" },
+  { config: { provider: "workable", account: "royal-ocean-marine", company: "Royal Ocean Marine" }, countries: ["Singapore", "Malaysia"], evidence: "agency for shipyards and offshore: HSE Superintendent, HSE Coordinator (Singapore)" },
+  { config: { provider: "workable", account: "fuku", company: "Fuku" }, countries: ["Malaysia", "Singapore", "Indonesia"], evidence: "agency: HSE jobs in Malaysia, Singapore and Saudi Arabia" },
+  { config: { provider: "manatal", slug: "cadmusresources", company: "Cadmus Resources", countries: FOCUS }, countries: ["Singapore"], evidence: "agency: Safety Officer, Safety Lead" },
+  { config: { provider: "manatal", slug: "swanglobal", company: "Swan Global", countries: FOCUS }, countries: ["Qatar"], evidence: "agency: 23 safety jobs, e.g. Safety Officer, Safety Specialist (Qatar)" },
 ];
 
 /** Gulf countries that a UAE or Saudi Jooble key can search by place name. */
@@ -112,6 +128,8 @@ export function cvSearchKeywords(profile: Pick<Profile, "current_position" | "he
   const text = [...profile.skills, ...profile.experience_areas, ...own].join(" ").toLowerCase();
   const years = profile.total_experience_years ?? 0;
   const related: string[] = [];
+  // Asked for by the owner (2027-01-02), in every target country.
+  const assistant = "Assistant HSE Manager";
   const hse = own.length === 0 || /\b(?:hse|ehs|hsse|qhse|safety)\b/.test(text);
   if (hse) related.push("HSE Engineer", "HSE Officer", "EHS Engineer", "EHS Officer", "Safety Engineer", "Safety Officer", "HSE Specialist", "HSE Coordinator", "HSE Advisor");
   if (/environment|biodiversity|e&s|ifc|ecolog|waste/.test(text)) related.push("Environmental Engineer", "Environmental Officer", "Environmental Specialist", "E&S Specialist");
@@ -120,6 +138,7 @@ export function cvSearchKeywords(profile: Pick<Profile, "current_position" | "he
 
   const out = [...own];
   for (const r of related) push(out, r);
+  out.splice(Math.min(out.length, own.length + 2), 0, assistant);
   return out.slice(0, 16);
 }
 
@@ -160,10 +179,10 @@ export function autoSources(preferredCountries: string[], avail: SourceAvailabil
   }
 
   if (avail.adzunaConfigured) {
-    // Adzuna has no Gulf or Pakistan coverage; use the best-ranked preferred country it covers
-    // (never one the owner excluded).
-    const code = preferredCountries.filter((c) => !excluded.has(c.toLowerCase())).map((c) => countryCodeFromName(c)?.toLowerCase()).find((c) => !!c && c in avail.adzunaCountries);
-    if (code) sources.push({ provider: "adzuna", country: code });
+    // Adzuna has no Gulf or Pakistan coverage; use the two best-ranked preferred countries it
+    // covers (never one the owner excluded). They share one daily limit.
+    const codes = preferredCountries.filter((c) => !excluded.has(c.toLowerCase())).map((c) => countryCodeFromName(c)?.toLowerCase()).filter((c): c is string => !!c && c in avail.adzunaCountries).slice(0, 2);
+    for (const code of codes) sources.push({ provider: "adzuna", country: code });
   }
 
   for (const b of CURATED_BOARDS) if (b.countries.some((c) => wants(c))) sources.push(b.config);

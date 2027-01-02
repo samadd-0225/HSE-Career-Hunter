@@ -69,7 +69,7 @@ export default async function SourcesPage() {
         )}
       </section>
 
-      <CoverageCard rows={countryCoverage(prefs.preferred_countries.slice(0, 8), (sources ?? []) as never)} linkedInOn={gmail.state === "connected" && gmail.readAlerts} />
+      <CoverageCard rows={countryCoverage(prefs.preferred_countries.filter((c) => !prefs.excluded_countries.includes(c)).slice(0, 14), (sources ?? []) as never)} linkedInOn={gmail.state === "connected" && gmail.readAlerts} />
 
       <CompaniesCard starterCount={STARTER_COMPANIES.length} companySources={(sources ?? []).filter((s) => s.source_type === "ats" || s.source_type === "career_page").length} />
 

@@ -15,7 +15,7 @@
  */
 import { baseUrl, fetchJson } from "../http";
 import { cleanLine, detectCountryAndCity, detectWorkArrangement, htmlToText, toIso } from "../text";
-import { emptyJob, filterRelevant } from "../common";
+import { emptyJob, filterRelevant, inCountries } from "../common";
 import { ProviderError, type HealthResult, type JobSourceProvider, type NormalisedJob, type ProviderSearchResult, type SearchOptions, type SearchQuery } from "../types";
 
 export const MANATAL_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
@@ -72,6 +72,8 @@ export class ManatalProvider implements JobSourceProvider {
   constructor(
     private readonly slug: string,
     private readonly companyName: string | null,
+    /** Agencies that hire in many countries: jobs that name another country are left out. */
+    private readonly countries: string[] = [],
   ) {
     this.displayName = `Manatal careers: ${companyName || slug}`;
   }
@@ -151,7 +153,7 @@ export class ManatalProvider implements JobSourceProvider {
         if (p * 100 >= page.count || !page.results.length) break;
       }
     }
-    let jobs = filterRelevant(listed, queries);
+    let jobs = filterRelevant(listed, queries).filter((j) => !j.country || inCountries(j, this.countries));
     if (!legacy) {
       // The list has no dates: read the posting date of the relevant ones.
       const out: NormalisedJob[] = [];
