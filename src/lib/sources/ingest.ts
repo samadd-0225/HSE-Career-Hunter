@@ -9,6 +9,8 @@ import type { Db } from "@/lib/db/query";
 import { canonicaliseUrl } from "@/lib/jobs/fingerprint";
 import { scoreJob, TITLE_ONLY_CHARS, type MatchResult } from "@/lib/matching/engine";
 import type { CandidateForMatching } from "@/lib/matching/engine";
+import { matchRowFor } from "@/lib/matching/match-row";
+import { hseRole } from "@/lib/matching/role";
 import { quotaBucket, scheduledAllowance, sourceShare } from "./pacing";
 import { ADZUNA_DAILY_LIMIT } from "./providers/adzuna";
 import { JOOBLE_DAILY_LIMIT } from "./providers/jooble";
@@ -151,24 +153,6 @@ function jobRow(userId: string, sourceId: string, job: NormalisedJob, hash: stri
     raw_data: job.raw,
     content_hash: hash,
     sources: [{ source_name: job.sourceName, source_job_id: job.sourceJobId, job_url: job.jobUrl, source_id: sourceId, first_seen_at: now }] satisfies ProvenanceEntry[],
-  };
-}
-
-export function matchRowFor(userId: string, jobId: string, m: MatchResult) {
-  return {
-    user_id: userId,
-    job_id: jobId,
-    score: m.score,
-    classification: m.classification,
-    eligibility_status: m.eligibility,
-    matched_skills: m.matchedSkills,
-    missing_skills: m.missingSkills,
-    mandatory_requirements: m.mandatory,
-    scoring_breakdown: m.breakdown,
-    explanation: m.explanation,
-    suggested_cv_type: m.suggestedCv,
-    recommended_action: m.recommendedAction,
-    scoring_version: m.scoringVersion,
   };
 }
 
@@ -350,12 +334,15 @@ export async function runSources(opts: RunOptions): Promise<RunSummary> {
       result.requests = found.requestsMade;
       result.notes.push(...found.notes);
       result.found = found.jobs.length;
+      // Search engines match words anywhere in an advert, so other professions come back too: only HSE jobs go on.
+      const hse = found.jobs.filter((j) => hseRole(j.title, j.description).isHse);
+      if (hse.length < found.jobs.length) result.notes.push(`${found.jobs.length - hse.length} not HSE jobs skipped.`);
       // Only recent vacancies are saved (Settings: "Only jobs posted in the last N days").
-      const fresh = found.jobs.filter((j) => isFreshPosting(j, maxAge));
-      if (fresh.length < found.jobs.length) result.notes.push(`${found.jobs.length - fresh.length} older than ${maxAge} days skipped.`);
+      const fresh = hse.filter((j) => isFreshPosting(j, maxAge));
+      if (fresh.length < hse.length) result.notes.push(`${hse.length - fresh.length} older than ${maxAge} days skipped.`);
 
       // A job saved with only its title gets its advert and real date, even when that date is old.
-      for (const job of found.jobs) {
+      for (const job of hse) {
         if (!titleOnly.size || job.description.length < TITLE_ONLY_CHARS) continue;
         const known = index.find(job, jobFingerprint(job));
         if (!known || !titleOnly.has(known.existing.id)) continue;

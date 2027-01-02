@@ -149,4 +149,39 @@ describe.skipIf(!url)("database layer on PostgreSQL", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it("saves only HSE jobs from a search, and re-scores jobs saved under older rules", async () => {
+    const { runSources } = await import("@/lib/sources/ingest");
+    const { rescoreOutdated } = await import("@/lib/matching/rescore");
+    const { candidate } = await import("./fixtures");
+    const a = mod.createUserDb(A);
+    for (const t of ["jobs", "job_sources", "monitoring_runs", "provider_usage"]) await a.from(t).delete().eq("user_id", A);
+    vi.stubEnv("JOOBLE_API_KEYS", "sa=test-key");
+    const snippet = "HSE procedures, permit to work, audits, inspections and regulatory compliance at a solar power plant with health and safety standards.";
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ totalCount: 3, jobs: ["HSE Officer", "Mechanical Engineer", "Nurse Manager: Quality, Safety"].map((title, i) => ({ title, snippet, location: "Riyadh", company: `Co ${i}`, link: `https://sa.jooble.org/jdp/${i + 1}`, updated: new Date().toISOString(), id: i + 1 })) }),
+    );
+    try {
+      await a.from("job_sources").insert({ user_id: A, provider_name: "jooble", source_type: "api", display_name: "Jooble", configuration: { provider: "jooble", region: "sa" } });
+      const { data } = await a.from("job_sources").select("*").eq("user_id", A);
+      const r = await runSources({ db: a, userId: A, sources: data!, keywordSets: [{ keywords: ["HSE Officer"], countries: [], excluded_keywords: [] }], candidate, minimumScore: 70, trigger: "manual" });
+      expect(r.newJobs).toBe(1);
+      expect(r.sources[0].notes).toContain("2 not HSE jobs skipped.");
+      expect((await a.from("jobs").select("title").eq("user_id", A)).data).toEqual([{ title: "HSE Officer" }]);
+
+      // A job an earlier version saved at 84%, with its alert.
+      const { data: old } = await a.from("jobs").insert({ user_id: A, source_id: data![0].id, source_name: "Jooble", title: "I&C Engineer", description: snippet, job_url: "https://sa.jooble.org/jdp/99" }).select("id").single();
+      await a.from("job_matches").insert({ user_id: A, job_id: old.id, score: 84, classification: "good", eligibility_status: "eligible", scoring_version: "deterministic-v2", feedback: "kept" });
+      await a.from("notifications").insert({ user_id: A, title: "New 84% match", notification_type: "new_match", related_job_id: old.id, dedupe_key: "old" });
+      expect(await rescoreOutdated(a, A, candidate)).toBe(1);
+      expect(await rescoreOutdated(a, A, candidate)).toBe(0);
+      const { data: m } = await a.from("job_matches").select("score, feedback").eq("job_id", old.id).single();
+      expect(m.score).toBeLessThanOrEqual(40);
+      expect(m.feedback).toBe("kept");
+      expect((await a.from("notifications").select("read_at").eq("dedupe_key", "old").single()).data.read_at).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
 });

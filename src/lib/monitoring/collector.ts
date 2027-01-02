@@ -13,6 +13,7 @@ import type { StoredSource } from "@/lib/sources/registry";
 import { isDue, slotStart } from "./schedule";
 import { notify } from "@/lib/notifications/notify";
 import { runReminders } from "@/lib/notifications/reminders";
+import { rescoreOutdated } from "@/lib/matching/rescore";
 import { removeOldJobs } from "@/lib/jobs/cleanup";
 
 export { isAuthorisedCron, isDue, slotStart } from "./schedule";
@@ -78,12 +79,17 @@ export async function collectForAllUsers(owner: Db, forUser: (userId: string) =>
         db.from("search_queries").select("keywords, countries, excluded_keywords").eq("user_id", userId).eq("enabled", true),
       ]);
       if (pErr || sErr || kErr || !profileRow) throw new Error((pErr ?? sErr ?? kErr)?.message ?? "Profile not found.");
+      const candidate = toCandidate(normaliseProfileRow(profileRow), prefs);
+      // Saved jobs get a new score when the scoring rules have changed.
+      await rescoreOutdated(db, userId, candidate).catch((e: unknown) => {
+        summary.results.push({ status: "error", newJobs: 0, newAboveMinimum: 0, sourcesFailed: 0, message: e instanceof Error ? e.message.slice(0, 200) : "Scoring saved jobs again failed." });
+      });
       const res = await runSources({
         db,
         userId,
         sources: (sources ?? []) as StoredSource[],
         keywordSets: sets ?? [],
-        candidate: toCandidate(normaliseProfileRow(profileRow), prefs),
+        candidate,
         minimumScore: prefs.minimum_match_score,
         trigger: "scheduled",
         scheduledFor: slot,
