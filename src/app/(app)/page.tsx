@@ -14,6 +14,7 @@ import { applyLiveStatus, type LiveRunRow, type LiveSourceRow } from "@/lib/inte
 import { byFocusThenScore, limitPerCompany } from "@/lib/jobs/focus";
 import { profileCompleteness } from "@/lib/profile";
 import { formatDateTime } from "@/lib/format";
+import { gmailStatus } from "@/lib/gmail/client";
 
 export const metadata = { title: "Overview" };
 
@@ -66,12 +67,13 @@ export default async function OverviewPage() {
 
   // Closing dates and follow-ups become alerts (each once).
   const reminderError = await runReminders(db, user.id, prefs.minimum_match_score);
-  const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }, { data: alerts }] = await Promise.all([
+  const [{ data: apps }, { data: runs }, { data: sources }, { count: docCount }, { data: alerts }, gmail] = await Promise.all([
     db.from("applications").select("status"),
     db.from("monitoring_runs").select("started_at, completed_at, status, trigger").order("started_at", { ascending: false }).limit(20),
     db.from("job_sources").select("display_name, provider_name, enabled, last_success_at, last_error"),
     db.from("candidate_documents").select("id", { count: "exact", head: true }),
     db.from("notifications").select("id, title, message, related_job_id, created_at").is("read_at", null).order("created_at", { ascending: false }).limit(5),
+    gmailStatus(db, user.id).catch(() => null), // Only for the notice below.
   ]);
 
   const recent = recentCounts(jobs);
@@ -110,6 +112,17 @@ export default async function OverviewPage() {
         description={<>Your HSE job search at a glance. Every number below comes from your own saved records. Best matches use your <b>{min}%</b> minimum.</>}
         actions={<><RefreshJobs /><Button asChild variant="outline"><Link href="/discover"><Sparkles />Add a LinkedIn post (optional)</Link></Button></>}
       />
+
+      {gmail?.state === "needs_reconnect" && (
+        <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-yellow/60 bg-yellow/10 p-5 sm:flex-row sm:items-center" data-testid="gmail-reconnect">
+          <Mail className="size-6 shrink-0 text-yellow-ink" />
+          <div className="flex-1">
+            <p className="font-extrabold text-navy-deep">Gmail is disconnected, so jobs from your alert emails are not coming in.</p>
+            <p className="text-sm text-muted-foreground">Google ended the app&apos;s access. Connect again and the emails you missed from recent days are read automatically.</p>
+          </div>
+          <Button asChild><a href={gmail.readAlerts ? "/api/gmail/connect?alerts=1" : "/api/gmail/connect"}>Connect Gmail again<ArrowRight /></a></Button>
+        </div>
+      )}
 
       {(docCount ?? 0) === 0 ? (
         <div className="navy-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-center">

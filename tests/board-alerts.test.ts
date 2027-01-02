@@ -29,7 +29,7 @@ describe("job links of each site", () => {
     expect(findJobLink("https://example.com/unsubscribe", BOARD_SITES)).toBeNull();
   });
   it("searches Gmail only for these senders, newest days only", () => {
-    expect(gmailQueryFor(BOARD_SITES, 15)).toBe("from:(indeed.com OR gulftalent.com OR bayt.com OR naukrigulf.com OR rozee.pk OR rigjobsdirect.com) newer_than:15d");
+    expect(gmailQueryFor([INDEED, BAYT], 15)).toBe("from:(indeed.com OR bayt.com) newer_than:15d");
   });
 });
 
@@ -47,7 +47,7 @@ const HTML = `<html><body>
 describe("alert email parser (job sites)", () => {
   it("reads cards from the HTML part, across sites", () => {
     expect(parseAlertHtml(HTML, BOARD_SITES)).toEqual([
-      { site: "indeed", siteJobId: "0123456789abcdef", title: "HSE Officer", company: "Sample Builders Ltd", location: "Karachi, Sindh", url: "https://pk.indeed.com/viewjob?jk=0123456789abcdef" },
+      { site: "indeed", siteJobId: "0123456789abcdef", title: "HSE Officer", company: "Sample Builders Ltd", location: "Karachi, Sindh", url: "https://pk.indeed.com/viewjob?jk=0123456789abcdef", posted: "Just posted" },
       { site: "bayt", siteJobId: "75500001", title: "Safety Engineer", company: "Example Energy", location: "Doha, Qatar", url: "https://www.bayt.com/en/qatar/jobs/safety-engineer-75500001/" },
     ]);
   });
@@ -105,8 +105,8 @@ describe("BoardAlertsProvider", () => {
     expect(r.jobs).toHaveLength(2);
     expect(r.jobs[0]).toMatchObject({ sourceName: "Indeed", sourceJobId: "indeed:0123456789abcdef", title: "HSE Officer", jobUrl: "https://pk.indeed.com/viewjob?jk=0123456789abcdef", sourceUpdatedAt: "2026-12-20T08:00:00.000Z" });
     expect(r.jobs[1]).toMatchObject({ sourceName: "Bayt", country: "Qatar" });
-    expect(r.notes.join(" ")).toMatch(/3 job-site alert emails.*2 jobs listed \(Indeed 1, Bayt 1\)/);
-    expect(r.notes.join(" ")).toMatch(/1 alert email had no jobs/);
+    expect(r.notes.join(" ")).toMatch(/3 new job-alert emails.*2 jobs listed \(Indeed 1, Bayt 1\)/);
+    expect(r.notes.join(" ")).toMatch(/1 email had no job list/);
   });
   it("says what to do when no alert emails arrived", async () => {
     const p = new BoardAlertsProvider({ reserve, gmailAlerts: async () => reader({}) });

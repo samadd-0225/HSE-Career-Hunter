@@ -215,6 +215,13 @@ db/tests/                  RLS test (plain PostgreSQL)
 - **Scheduled runs stopped**: in Vercel, open the project, then Observability > Schedules, and check that `job-monitoring` is enabled and its last runs returned 200. For the backup: GitHub pauses scheduled workflows after 60 days without repository activity; re-enable "Job monitoring" in the Actions tab. Check that `APP_URL` and `CRON_SECRET` repo secrets match the host.
 - **Build fails at `db:migrate`**: the host's `DATABASE_URL` is wrong or the database is unreachable; the build log shows which migration failed. Migrations are additive and safe to re-run.
 
-### Job-site alert emails (Indeed, GulfTalent, Bayt, NaukriGulf, Rozee.pk)
+### Job-alert emails
 
-None of these sites offers a public job API, and their terms don't allow scraping, so the app never fetches them. Instead the owner sets up job alerts on each site, sent to the connected Gmail, and the `board_alerts` source (`src/lib/sources/providers/board-alerts.ts`) reads only emails from those senders (`from:(indeed.com OR gulftalent.com OR bayt.com OR naukrigulf.com OR rozee.pk) newer_than:15d`) with the optional `gmail.readonly` permission. The parser (`src/lib/alerts/job-alerts.ts`) keeps only what the email states (title, company, location, job link) and unwraps click-tracking links. It was built from the sites' public job-link formats and synthetic emails; check it against real alert emails when they arrive.
+Most job sites offer no public API and don't allow scraping, so the app never fetches them for this. The owner sets up alerts on each site, sent to the connected Gmail, and the `board_alerts` source (`src/lib/sources/providers/board-alerts.ts`) reads only those emails with the optional `gmail.readonly` permission. The parser is `src/lib/alerts/job-alerts.ts`.
+
+- **Known layouts**, built from real alert emails: Indeed, GulfTalent, Bayt, NaukriGulf, Jooble, beBee, JobLeads, Adzuna, Mustakbil, Glassdoor, and SAP career sites (`jobs2web.com`: Alfanar, K-Electric, ACWA Power). LinkedIn has its own source. Rozee.pk, RigJobsDirect, JobStreet and SEEK are matched by their public job links only; no real email was available.
+- **Other alert emails** (GulfJobs, HSE Blog, Google Alerts, Google job alerts, or a subject such as "new jobs"): only a link whose text is an HSE job title, or a "View job" button under one, is taken.
+- Mail about the owner's own applications is left out of the searches.
+- Only what the email states is kept: title, company, location, link, and the posting age ("3d", "17 Sep") when shown. Stored links drop tracking; sign-in tokens are never kept for the known sites.
+- Each site gets its turn (40 emails per run) and read emails are remembered in `job_sources.last_result.state`. Raise `READER_VERSION` after changing the parser so recent emails are read again.
+- Jooble's daily summary emails hold only counts and a link, no jobs.
