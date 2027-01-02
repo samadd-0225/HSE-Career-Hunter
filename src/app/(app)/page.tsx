@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Activity, ArrowRight, Bell, Briefcase, CheckCircle2, ClipboardList, Clock, FileCheck2, Mail, Sparkles, Star, TriangleAlert, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RefreshJobs } from "@/components/jobs/refresh-jobs";
 import { PageHeader, EmptyState } from "@/components/shared/page-header";
 import { JobCard } from "@/components/jobs/job-card";
 import { after } from "next/server";
@@ -107,7 +108,7 @@ export default async function OverviewPage() {
         eyebrow="Overview"
         title={`Welcome${profile.full_name ? `, ${profile.full_name.split(" ")[0]}` : ""}`}
         description={<>Your HSE job search at a glance. Every number below comes from your own saved records. Best matches use your <b>{min}%</b> minimum.</>}
-        actions={<Button asChild variant="outline"><Link href="/discover"><Sparkles />Add a LinkedIn post (optional)</Link></Button>}
+        actions={<><RefreshJobs /><Button asChild variant="outline"><Link href="/discover"><Sparkles />Add a LinkedIn post (optional)</Link></Button></>}
       />
 
       {(docCount ?? 0) === 0 ? (
